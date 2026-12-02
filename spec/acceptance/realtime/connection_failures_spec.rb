@@ -1454,6 +1454,9 @@ describe Ably::PubSub::Realtime::Connection, 'failures', :event_machine do
         let(:client_options) { timeout_options.merge(tls_port: custom_port) }
 
         it 'uses the custom port for every connection attempt, including to fallback hosts' do
+          # A real internet check adds network latency to every retry, so fewer attempts fit in max_connection_state_ttl
+          allow(connection).to receive(:internet_up?).and_yield(true)
+
           ports_used = []
           allow(connection).to receive(:create_transport) do |host, port|
             ports_used << port
