@@ -123,6 +123,74 @@ describe Ably::PubSub::Http::Client do
     end
   end
 
+  context '#request with a body containing binary data', :webmock do
+    let(:binary_data) { "\xC5\x00\xFF".force_encoding(Encoding::ASCII_8BIT) }
+    let(:body) { { channels: ['example'], messages: [{ name: 'update', data: binary_data, encoding: 'cipher+aes-256-cbc' }] } }
+    let(:url) { %r{/messages\z} }
+
+    context 'with the msgpack protocol' do
+      let(:client_options) { { key: 'appid.keyuid:keysecret', use_binary_protocol: true } }
+
+      before do
+        stub_request(:post, url).
+          with(body: body.to_msgpack).
+          to_return(status: 201, body: '{}', headers: { 'Content-Type' => 'application/json' })
+      end
+
+      it 'sends the request' do
+        expect(subject.request(:post, '/messages', {}, body)).to be_success
+      end
+
+      it 'measures the frame size using msgpack' do
+        client = Ably::Internal.create_http_client(client_options.merge(max_frame_size: body.to_msgpack.bytesize - 1))
+        expect { client.request(:post, '/messages', {}, body) }.to raise_error(Ably::Exceptions::MaxFrameSizeExceeded)
+      end
+    end
+
+    context 'with the JSON protocol' do
+      let(:client_options) { { key: 'appid.keyuid:keysecret', use_binary_protocol: false } }
+
+      it 'raises UnsupportedDataType without sending the request' do
+        expect { subject.request(:post, '/messages', {}, body) }.to raise_error(Ably::Exceptions::UnsupportedDataType) do |error|
+          expect(error.code).to eql(Ably::Exceptions::Codes::INVALID_MESSAGE_DATA_OR_ENCODING)
+        end
+        expect(a_request(:post, url)).to_not have_been_made
+      end
+    end
+  end
+
+  context '#request frame size check with the JSON protocol', :webmock do
+    let(:url) { %r{/messages\z} }
+
+    def client_with_max_frame_size(max_frame_size)
+      Ably::Internal.create_http_client(key: 'appid.keyuid:keysecret', use_binary_protocol: false, max_frame_size: max_frame_size)
+    end
+
+    before do
+      stub_request(:post, url).to_return(status: 201, body: '{}', headers: { 'Content-Type' => 'application/json' })
+    end
+
+    context 'with a Hash body' do
+      let(:body) { { name: 'update', data: 'payload' } }
+
+      it 'measures the JSON encoding' do
+        expect(client_with_max_frame_size(body.to_json.bytesize).request(:post, '/messages', {}, body)).to be_success
+        expect { client_with_max_frame_size(body.to_json.bytesize - 1).request(:post, '/messages', {}, body) }.
+          to raise_error(Ably::Exceptions::MaxFrameSizeExceeded)
+      end
+    end
+
+    context 'with a pre-encoded String body' do
+      let(:body) { '{"name":"update","data":"payload with \"quotes\""}' }
+
+      it 'measures the String as sent, without re-encoding it' do
+        expect(client_with_max_frame_size(body.bytesize).request(:post, '/messages', {}, body)).to be_success
+        expect { client_with_max_frame_size(body.bytesize - 1).request(:post, '/messages', {}, body) }.
+          to raise_error(Ably::Exceptions::MaxFrameSizeExceeded)
+      end
+    end
+  end
+
   context 'push' do
     let(:client_options) { { key: 'appid.keyuid:keysecret' } }
 

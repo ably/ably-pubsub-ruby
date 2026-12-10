@@ -399,7 +399,7 @@ module Ably
               send_request(method, path, params, headers: headers)
             end
           when :post, :patch, :put
-            if body.to_json.bytesize > max_frame_size
+            if encoded_body_size(body) > max_frame_size
               raise Ably::Exceptions::MaxFrameSizeExceeded.new("Maximum frame size exceeded #{max_frame_size} bytes.")
             end
             path_with_params = Addressable::URI.new
@@ -565,6 +565,27 @@ module Ably
 
         def get_preferred_fallback_connection_object
           preferred_fallback_connection.fetch(:connection_object) if using_preferred_fallback_host?
+        end
+
+        # Size in bytes of the request body once serialized for the wire, mirroring {Middleware::Encoder}.
+        def encoded_body_size(body)
+          if protocol_binary?
+            body.to_msgpack.bytesize
+          elsif body.kind_of?(String)
+            body.bytesize
+          else
+            begin
+              body.to_json.bytesize
+            rescue JSON::GeneratorError, EncodingError => e
+              raise Ably::Exceptions::UnsupportedDataType.new(
+                "Request body cannot be serialized as JSON, it may contain binary data: #{e.message}. " \
+                  'Use the MessagePack protocol (use_binary_protocol: true), or Base64-encode binary values.',
+                400,
+                Ably::Exceptions::Codes::INVALID_MESSAGE_DATA_OR_ENCODING,
+                e
+              )
+            end
+          end
         end
 
         def raw_request(method, path, params = {}, options = {})
