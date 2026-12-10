@@ -1,5 +1,5 @@
 module Ably
-  VERSION = '2.0.0'
+  VERSION = '2.0.1'
   # The level of compatibility with the Ably service that this SDK supports.
   # Also referred to as the 'wire protocol version'.
   # spec : CSV2
