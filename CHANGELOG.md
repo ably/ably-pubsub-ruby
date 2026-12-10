@@ -1,12 +1,18 @@
 # Change Log
 
-## Unreleased
+## [v2.1.0](https://github.com/ably/ably-pubsub-ruby/tree/v2.1.0)
 
-[Full Changelog](https://github.com/ably/ably-pubsub-ruby/compare/v2.0.1...HEAD)
+[Full Changelog](https://github.com/ably/ably-pubsub-ruby/compare/v2.0.1...v2.1.0)
+
+In 2.1.0 applications that use only the HTTP client no longer load `EventMachine` and the rest of the realtime stack at boot. 
 
 **Implemented enhancements:**
 
 * Load the realtime client, EventMachine and the websocket transport only when they are first used, so applications that use only the HTTP client no longer load them at boot. The gems are still installed. As a result, `Ably::Models::Message`, `Ably::Models::PresenceMessage` and `Ably::Models::ProtocolMessage` respond to the deferrable methods (`callback`, `errback`) only once the realtime client has been loaded; only the realtime client ever completes or fails these deferrables. `EventMachine` and `EM` are autoloaded so existing code that references them keeps working, which also means `defined?(EventMachine)` is true before EventMachine is loaded: a library that checks it and then calls EventMachine will load it (#468)
+
+**Fixed bugs:**
+
+* `Client#request` raised `JSON::GeneratorError` for `POST`, `PUT` and `PATCH` bodies containing binary data, such as cipher-encoded messages, when using the msgpack protocol. The frame size check now measures the body in the client's protocol; with the JSON protocol, a body that cannot be serialized raises `Ably::Exceptions::UnsupportedDataType` (#467)
 
 ## [v2.0.1](https://github.com/ably/ably-pubsub-ruby/tree/v2.0.1)
 
