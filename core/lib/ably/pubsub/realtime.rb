@@ -2,6 +2,15 @@ require 'eventmachine'
 require 'websocket/driver'
 require 'em-http-request'
 
+# Support files that depend on EventMachine or Statesman, left out of ably.rb so that an
+# application using only the HTTP client does not load them.
+require 'ably/modules/async_wrapper'
+require 'ably/modules/event_machine_helpers'
+require 'ably/modules/safe_deferrable'
+require 'ably/modules/state_machine'
+require 'ably/modules/statesman_monkey_patch'
+require 'ably/util/safe_deferrable'
+
 require 'ably/modules/event_emitter'
 
 require 'ably/pubsub/realtime/auth'
@@ -23,6 +32,15 @@ Dir.glob(File.expand_path("realtime/models/*.rb", File.dirname(__FILE__))).each 
 end
 
 require 'ably/models/message_encoders/base'
+
+# The models are shared with the HTTP client and are already loaded by the time the realtime
+# client is. The realtime client relies on them being deferrable (and on PaginatedResult
+# supporting async_blocking_operations), which needs EventMachine, so those modules are
+# mixed in here rather than in the model definitions.
+Ably::Models::Message.include Ably::Modules::SafeDeferrable
+Ably::Models::PresenceMessage.include Ably::Modules::SafeDeferrable
+Ably::Models::ProtocolMessage.include Ably::Modules::SafeDeferrable
+Ably::Models::PaginatedResult.include Ably::Modules::AsyncWrapper
 
 require 'ably/pubsub/realtime/client/incoming_message_dispatcher'
 require 'ably/pubsub/realtime/client/outgoing_message_dispatcher'

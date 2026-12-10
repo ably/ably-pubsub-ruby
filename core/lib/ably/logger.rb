@@ -83,7 +83,8 @@ module Ably
     end
 
     def realtime?
-      defined?(Ably::PubSub::Realtime::Client) && client.kind_of?(Ably::PubSub::Realtime::Client)
+      # Checked first so that logging from an HTTP-only application does not autoload the realtime client
+      Ably::PubSub.realtime_loaded? && client.kind_of?(Ably::PubSub::Realtime::Client)
     end
 
     def default_logger

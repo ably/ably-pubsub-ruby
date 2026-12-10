@@ -21,6 +21,9 @@ end
 require 'webmock/rspec'
 
 require 'ably'
+# The realtime client is autoloaded on first use; load it up front so the suite, and
+# configuration that checks for EventMachine below, see the whole library.
+require 'ably/pubsub/realtime'
 
 require 'support/api_helper'
 require 'support/debug_failure_helper'

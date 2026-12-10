@@ -4,7 +4,6 @@ module Ably::Models
   # that indicates the relative queries available to the PaginatedResult object.
   #
   class PaginatedResult
-    include Ably::Modules::AsyncWrapper if defined?(Ably::PubSub::Realtime)
 
     # Contains the current page of results; for example, an array of {Ably::Models::Message} or {Ably::Models::PresenceMessage} objects
     # for a channel history request.
@@ -187,7 +186,9 @@ module Ably::Models
 
     def async_wrap_if_realtime(success_callback, &operation)
       if make_async
-        raise 'EventMachine is required for asynchronous operations' unless defined?(EventMachine)
+        # async_wrap comes from AsyncWrapper, which loading the realtime client mixes in. An
+        # HTTP-only application may not have loaded it yet.
+        require 'ably/pubsub/realtime'
         async_wrap success_callback, &operation
       else
         yield
