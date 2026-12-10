@@ -1,5 +1,13 @@
 # Change Log
 
+## Unreleased
+
+[Full Changelog](https://github.com/ably/ably-pubsub-ruby/compare/v2.0.1...HEAD)
+
+**Implemented enhancements:**
+
+* Load the realtime client, EventMachine and the websocket transport only when they are first used, so applications that use only the HTTP client no longer load them at boot. The gems are still installed. As a result, `Ably::Models::Message`, `Ably::Models::PresenceMessage` and `Ably::Models::ProtocolMessage` respond to the deferrable methods (`callback`, `errback`) only once the realtime client has been loaded; only the realtime client ever completes or fails these deferrables. `EventMachine` and `EM` are autoloaded so existing code that references them keeps working, which also means `defined?(EventMachine)` is true before EventMachine is loaded: a library that checks it and then calls EventMachine will load it (#468)
+
 ## [v2.0.1](https://github.com/ably/ably-pubsub-ruby/tree/v2.0.1)
 
 [Full Changelog](https://github.com/ably/ably-pubsub-ruby/compare/v2.0.0...v2.0.1)
