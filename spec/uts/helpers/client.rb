@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+module UTS
+  # Helpers available in every derived test.
+  module Helpers
+    # The key the specifications give a client when the key's value does not matter.
+    DEFAULT_KEY = 'appId.keyId:keySecret'
+
+    # The specification's +install_mock(mock_http)+ followed by
+    # +Rest(options: ClientOptions(...))+: a REST client whose every HTTP request, authUrl
+    # requests included, is served by +mock_http+.
+    #
+    # Options are the library's own, so snake_case: +use_binary_protocol+, +use_token_auth+,
+    # +auth_callback+ and so on. The key defaults to {DEFAULT_KEY} unless some other
+    # credential is given; pass +key: nil+ to construct a client with none. Logging is off
+    # unless the test passes +logger+ or +log_level+.
+    def rest_client(mock_http, **options)
+      credentials = %i[key token token_details auth_callback auth_url]
+      options = { key: DEFAULT_KEY }.merge(options) unless credentials.any? { |name| options.key?(name) }
+      # Quiet unless the test is about logging: the library logs retries at WARN.
+      options = { log_level: :none }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
+      options = options.compact
+      Ably::PubSub::Server.create_http_client(options.merge(http_adapter: mock_http.adapter))
+    end
+
+    # Runs the block on another thread and returns the thread, whose +value+ is the
+    # block's result or re-raises what it raised. This is the specification's
+    # +future = client.operation()+ in the await pattern: the request blocks its thread
+    # until the test answers it through +mock_http.await_request+.
+    def in_background(&block)
+      Thread.new(&block).tap do |thread|
+        thread.report_on_exception = false
+        uts_background_threads << thread
+      end
+    end
+
+    # @api private
+    def uts_background_threads
+      @uts_background_threads ||= []
+    end
+  end
+end

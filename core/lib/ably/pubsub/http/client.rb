@@ -125,6 +125,13 @@ module Ably
         # @return [Integer]
         attr_reader :max_frame_size
 
+        # The Faraday adapter given in the +:http_adapter+ option, as the arguments to
+        # +Faraday::RackBuilder#adapter+, or nil when none was given. Tests use it to serve
+        # every HTTP request the client makes, authUrl requests included, from a mock.
+        # @return [Array, nil]
+        # @api private
+        attr_reader :custom_http_adapter
+
         # Refuses direct construction: the package a client is created from is what declares
         # the client's side to the platform, and a directly constructed client declares none.
         # Use {Ably::PubSub::Server.create_http_client} from the +ably-pubsub-server+ gem.
@@ -208,6 +215,7 @@ module Ably
             @agent = "#{@agent} #{version ? "#{identifier}/#{version}" : identifier}"
           end
           @realtime_client     = options.delete(:realtime_client)
+          @custom_http_adapter = options.delete(:http_adapter)
 
           @endpoint            = (options.delete(:endpoint) || Ably::ENDPOINT).to_s
           @primary_domain      = Ably::Internal.primary_domain(endpoint)
@@ -741,8 +749,12 @@ module Ably
 
             setup_incoming_middleware builder, logger, fail_if_unsupported_mime_type: true
 
-            # Set Faraday's HTTP adapter with support for HTTP/2
-            builder.adapter :typhoeus, http_version: :httpv2_0
+            if custom_http_adapter
+              builder.adapter(*custom_http_adapter)
+            else
+              # Set Faraday's HTTP adapter with support for HTTP/2
+              builder.adapter :typhoeus, http_version: :httpv2_0
+            end
           end
         end
 

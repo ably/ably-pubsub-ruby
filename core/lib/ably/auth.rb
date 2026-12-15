@@ -763,8 +763,12 @@ module Ably
 
         setup_incoming_middleware builder, logger
 
-        # Set Faraday's HTTP adapter
-        builder.adapter Faraday.default_adapter
+        if client.custom_http_adapter
+          builder.adapter(*client.custom_http_adapter)
+        else
+          # Set Faraday's HTTP adapter
+          builder.adapter Faraday.default_adapter
+        end
       end
     end
 

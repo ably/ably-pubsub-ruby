@@ -56,6 +56,41 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           flag-name: ruby-${{ matrix.ruby }}-${{ matrix.protocol }}-${{ matrix.type }}
           parallel: true
+  # Tests derived from the Universal Test Specifications (spec/uts). The unit tier is
+  # served by a mock and runs on every Ruby; the integration tier provisions a sandbox
+  # app, so it runs on one.
+  uts:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ruby: '2.7', tier: 'unit' }
+          - { ruby: '3.0', tier: 'unit' }
+          - { ruby: '3.1', tier: 'unit' }
+          - { ruby: '3.2', tier: 'unit' }
+          - { ruby: '3.3', tier: 'unit' }
+          - { ruby: '3.3', tier: 'integration' }
+    steps:
+      - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
+        with:
+          submodules: 'recursive'
+          persist-credentials: false
+      - uses: ruby/setup-ruby@afeafc3d1ab54a631816aba4c914a0081c12ff2f # v1.310.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: 'Run UTS ${{ matrix.tier }} tests on ruby ${{ matrix.ruby }}'
+        env:
+          TIER: ${{ matrix.tier }}
+        run: |
+          if [ "$TIER" = unit ]; then
+            bundle exec rspec spec/uts/helpers spec/uts/rest/unit
+          else
+            bundle exec rspec spec/uts/rest/integration
+          fi
   # Dry run of the release pipeline: the same consistency assertions release.yml's
   # pre-flight makes, plus a build of both gems — so a version-file or gemspec
   # regression surfaces on every PR instead of at release time. Publishes nothing.
