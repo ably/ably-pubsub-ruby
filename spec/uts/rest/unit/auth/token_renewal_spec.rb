@@ -89,8 +89,9 @@ RSpec.describe 'UTS rest/unit/auth/token_renewal' do
     expect(request_count).to eq(2)
   end
 
-  # UTS: rest/unit/RSA4b1/preemptive-renewal-0
-  it 'RSA4b1 - pre-emptive token renewal' do
+  # UTS: rest/unit/RSA4b/renewal-on-token-error-5
+  it 'RSA4b - token renewal on token error after expiry',
+     deviation: 'expiry is judged locally without a server time offset, so the expired token is never sent' do
     callback_count = 0
     captured_requests = []
 
@@ -108,26 +109,107 @@ RSpec.describe 'UTS rest/unit/auth/token_renewal' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        # Only success response (no 401 expected)
-        req.respond_with(200, [])
+        if req.headers['Authorization'] == bearer('expired-token')
+          # Server rejects the expired token with a token error
+          req.respond_with(401, { 'error' => { 'code' => 40142, 'statusCode' => 401, 'message' => 'Token expired' } })
+        else
+          # Retry with the renewed token succeeds
+          req.respond_with(200, [])
+        end
       end
     )
     client = rest_client(mock_http, auth_callback: auth_callback)
 
-    # Force initial token acquisition
+    # Force initial (expired) token acquisition
     client.auth.authorize
 
-    # This should detect expired token and renew before request
+    # The expired token is rejected by the server, triggering renewal (RSA4b)
     client.channels.get('test').history
 
-    # Callback was called twice (initial + pre-emptive renewal)
+    # Callback was called twice (initial + renewal after 401)
     expect(callback_count).to eq(2)
 
-    # Only ONE HTTP request to the API (history)
-    # No failed request with expired token
+    # Without a server-time offset the expired token is sent once and
+    # rejected, then the request is retried once with the renewed token
+    requests_to_history = captured_requests.select { |r| r.path == '/channels/test/messages' }
+    expect(requests_to_history.length).to eq(2)
+    # DEVIATION: the token is Base64-encoded (see bearer).
+    expect(requests_to_history[0].headers['Authorization']).to eq(bearer('expired-token'))
+    expect(requests_to_history[1].headers['Authorization']).to eq(bearer('fresh-token'))
+  end
+
+  # UTS: rest/unit/RSA4b1/preemptive-renewal-with-offset-0
+  it 'RSA4b1 - pre-emptive token renewal with server-time offset' do
+    captured_requests = []
+    token_request_count = 0
+
+    # The Ably service clock runs one hour ahead of the local clock
+    server_clock_ahead = 3_600_000
+
+    mock_http = UTS::MockHttpClient.new(
+      on_connection_attempt: ->(conn) { conn.respond_with_success },
+      on_request: lambda do |req|
+        captured_requests << req
+        if req.path == '/time'
+          # /time returns an ARRAY holding a single server time in ms
+          req.respond_with(200, [now_ms + server_clock_ahead])
+        elsif req.path.match?(%r{/keys/.*/requestToken})
+          token_request_count += 1
+          if token_request_count == 1
+            # Unexpired by the local clock (10 minutes left), but expired
+            # by the Ably clock (50 minutes ago)
+            req.respond_with(200, {
+              'token' => 'expired-token',
+              'issued' => now_ms + server_clock_ahead - 4_200_000,
+              'expires' => now_ms + 600_000
+            })
+          else
+            # Unexpired by both clocks
+            req.respond_with(200, {
+              'token' => 'fresh-token',
+              'issued' => now_ms + server_clock_ahead,
+              'expires' => now_ms + server_clock_ahead + 3_600_000
+            })
+          end
+        elsif req.headers['Authorization'] == bearer('expired-token')
+          # Under RSA4b1 the expired token never reaches the API. If it does,
+          # reject it as the server would, so the failure shows below.
+          req.respond_with(401, { 'error' => { 'code' => 40142, 'statusCode' => 401, 'message' => 'Token expired' } })
+        else
+          # Request with the renewed token succeeds
+          req.respond_with(200, [])
+        end
+      end
+    )
+
+    # The key, useTokenAuth and queryTime together make the library sign its
+    # own token requests and obtain the server time first (RSA9d, RSA10k).
+    client = rest_client(mock_http, key: 'appId.keyId:keySecret', use_token_auth: true, query_time: true)
+
+    # Obtain the first token. Signing its token request queries /time and
+    # persists the server-time offset (RSA10k).
+    client.auth.authorize
+
+    # With the offset persisted and the token expired by Ably time, the
+    # client detects the expiry itself and renews before the request
+    client.channels.get('test').history
+
+    # The server time was obtained once and then reused (RSA10k)
+    time_requests = captured_requests.select { |r| r.path == '/time' }
+    expect(time_requests.length).to eq(1)
+
+    # Two token requests: the first token, and the pre-emptive renewal
+    token_requests = captured_requests.select { |r| r.path.match?(%r{/keys/.*/requestToken}) }
+    expect(token_requests.length).to eq(2)
+
+    # Exactly one history request, and it carried the renewed token
     requests_to_history = captured_requests.select { |r| r.path == '/channels/test/messages' }
     expect(requests_to_history.length).to eq(1)
+    # DEVIATION: the token is Base64-encoded (see bearer).
     expect(requests_to_history[0].headers['Authorization']).to eq(bearer('fresh-token'))
+
+    # The expired token never reached the API
+    expect(captured_requests.count { |r| r.headers['Authorization'] == bearer('expired-token') }).to eq(0)
   end
 
   # UTS: rest/unit/RSA4a2/no-renewal-without-callback-0

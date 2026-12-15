@@ -13,13 +13,8 @@
 # +serials+) or +Ably::Models::BatchPublishFailureResult+ (+channel+, +error+). Each test
 # is gated as a deviation; see spec/uts/deviations.md.
 #
-# UTS SPEC ERROR: the specification's mocks answer in the legacy response format, a flat
-# array of per-channel results, which the server sends only below protocol version 3.
-# ably-ruby sends X-Ably-Version 5 (CSV2b, RSC7e), to which the server answers with an
-# array holding one BatchResult envelope (BAR2) per spec sent, and batch_presence.md
-# describes that envelope. RSC22b's single-spec overload extracts the one element. Every
-# fixture is corrected to that shape through +batch_response+, and the assertions stand
-# as written. See spec/uts/deviations.md.
+# Fixtures are the BatchResult envelopes (BAR2) the server sends at protocol version 5,
+# built through +batch_response+.
 
 require 'uts/uts_helper'
 
@@ -123,8 +118,6 @@ RSpec.describe 'UTS rest/unit/batch_publish' do
   # UTS: rest/unit/RSC22c/single-spec-single-result-0
   it 'RSC22c3 - Single spec returns single BatchResult', deviation: unimplemented do
     channel_name = "test-RSC22c3-#{random_id}"
-    # UTS SPEC ERROR: the specification's mock body is the bare result object; corrected to
-    # the array of envelopes the server sends (see the file header).
     mock_http = capturing_mock([], 201,
                                batch_response([{ 'channel' => channel_name, 'messageId' => 'msg123', 'serials' => ['serial1'] }]))
     client = rest_client(mock_http)
@@ -601,8 +594,7 @@ RSpec.describe 'UTS rest/unit/batch_publish' do
   # Request Headers
 
   # UTS: rest/unit/RSC22/standard-headers-included-0
-  it 'RSC22_Headers1 - Standard headers included',
-     spec_error: 'X-Ably-Version pinned to 2; RSC7e and CSV2b require the protocol version the SDK implements' do
+  it 'RSC22_Headers1 - Standard headers included', deviation: unimplemented do
     channel_name = "test-RSC22-Headers1-#{random_id}"
     captured_requests = []
     mock_http = capturing_mock(captured_requests, 201, batch_response([success_result(channel_name)]))
@@ -611,7 +603,9 @@ RSpec.describe 'UTS rest/unit/batch_publish' do
     client.batch_publish(channels: [channel_name], messages: [message(name: 'event', data: 'hello')])
 
     request = captured_requests[0]
-    expect(request.headers['X-Ably-Version']).to eq('2')
+    # The CSV2b protocol version (RSC7e), at least 5
+    expect(request.headers['X-Ably-Version']).to match(/\A[0-9]+\z/)
+    expect(request.headers['X-Ably-Version'].to_i).to be >= 5
     expect(request.headers['Ably-Agent']).not_to be_nil
     expect(request.headers['Ably-Agent']).not_to be_empty
     expect(request.headers['Content-Type']).to eq('application/json')

@@ -171,14 +171,15 @@ RSpec.describe 'UTS rest/unit/auth/auth_scheme' do
 
   # UTS: rest/unit/RSA4a2/expired-token-no-renewal-0
   it 'RSA4a2 - Error when token expired and no renewal method',
-     spec_error: 'RSA4a2 is a server token error; local expiry detection (RSA4b1) is optional and unestablished here' do
+     deviation: 'expiry is judged locally without a server time offset, then renewal fails without 40171' do
     captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, { 'channelId' => 'test' })
+        # Server rejects the (expired) token with a token error
+        req.respond_with(401, { 'error' => { 'code' => 40142, 'statusCode' => 401, 'message' => 'Token expired' } })
       end
     )
     client = rest_client(
@@ -190,7 +191,8 @@ RSpec.describe 'UTS rest/unit/auth/auth_scheme' do
       expect(error.code).to eq(40171)
     }
 
-    expect(captured_requests.length).to eq(0)
+    # One request, which the server rejected; RSA4a2 forbids a retry
+    expect(captured_requests.length).to eq(1)
   end
 
   # UTS: rest/unit/RSA1/token-auth-takes-precedence-0

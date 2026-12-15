@@ -2,7 +2,7 @@
 
 # Derived from uts/rest/unit/batch_presence.md in ably/specification.
 #
-# Spec points: RSC24, BAR2, BGR2, BGF2
+# Spec points: RSC24, BAR2, BGR2, BGR2b1, BGR2b2, BGF2
 #
 # ably-ruby has no batch presence API. Every test is written against the API the
 # specification describes, rendered idiomatically: +Client#batch_presence(channels)+
@@ -220,6 +220,51 @@ RSpec.describe 'UTS rest/unit/batch_presence' do
     expect(success).to be_a(Ably::Models::BatchPresenceSuccessResult)
     expect(success.channel).to eq('empty-channel')
     expect(success.presence.length).to eq(0)
+  end
+
+  # UTS: rest/unit/BGR2b1/absent-presence-empty-array-0
+  it 'BGR2_3 - Absent presence key defaults to an empty array', deviation: unimplemented do
+    # The server omits the presence key for a channel with no members.
+    mock_http = batch_mock(200, {
+      'successCount' => 2,
+      'failureCount' => 0,
+      'results' => [
+        { 'channel' => 'empty-channel' },
+        {
+          'channel' => 'populated-channel',
+          'presence' => [
+            {
+              'clientId' => 'client-1',
+              'action' => 1,
+              'connectionId' => 'conn-abc',
+              'id' => 'conn-abc:0:0',
+              'timestamp' => 1700000000000,
+              'data' => 'hello'
+            }
+          ]
+        }
+      ]
+    })
+    client = rest_client(mock_http, key: 'fake.key:secret')
+
+    result = client.batch_presence(['empty-channel', 'populated-channel'])
+
+    expect(result.results.length).to eq(2)
+
+    # No error attribute, so a success result (BGR2b2) even without presence
+    empty = result.results[0]
+    expect(empty).to be_a(Ably::Models::BatchPresenceSuccessResult)
+    expect(empty.channel).to eq('empty-channel')
+
+    # The absent key is an empty array, not nil (BGR2b1)
+    expect(empty.presence).to be_a(Array)
+    expect(empty.presence.length).to eq(0)
+
+    # A result that does carry presence is unaffected
+    populated = result.results[1]
+    expect(populated).to be_a(Ably::Models::BatchPresenceSuccessResult)
+    expect(populated.presence.length).to eq(1)
+    expect(populated.presence[0].client_id).to eq('client-1')
   end
 
   # BGF2 - BatchPresenceFailureResult structure

@@ -162,19 +162,32 @@ RSpec.describe 'UTS rest/unit/auth/token_details' do
   end
 
   # UTS: rest/unit/RSA16c/updated-after-expiry-renewal-2
-  it 'RSA16c - tokenDetails updated after library-initiated renewal on expiry', deviation: client_id_change do
+  it 'RSA16c - tokenDetails updated after library-initiated renewal on expiry',
+     deviation: "#{client_id_change}; expiry is also judged locally without a server time offset" do
     test_clock = enable_fake_timers
     token_count = 0
+    token_v1_expires = nil
+    captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
-      on_request: ->(req) { req.respond_with(200, channel_status) }
+      on_request: lambda do |req|
+        captured_requests << req
+        if req.headers['Authorization'] == bearer('token-v1') && test_clock.now >= token_v1_expires
+          # The server rejects the first token once it has expired
+          req.respond_with(401, { 'error' => { 'code' => 40142, 'statusCode' => 401, 'message' => 'Token expired' } })
+        else
+          req.respond_with(200, channel_status)
+        end
+      end
     )
     client = rest_client(mock_http, auth_callback: lambda { |_params|
       token_count += 1
+      expires = test_clock.now + 1000 # Expires in 1 second
+      token_v1_expires = expires if token_count == 1
       Ably::Models::TokenDetails.new(
         token: "token-v#{token_count}",
-        expires: test_clock.now + 1000, # Expires in 1 second
+        expires: expires,
         clientId: "client-v#{token_count}"
       )
     })
@@ -186,12 +199,21 @@ RSpec.describe 'UTS rest/unit/auth/token_details' do
     # Advance time past token expiry
     test_clock.advance(2000)
 
-    # Second request - should trigger renewal
+    # Second request - the expired token is rejected, triggering renewal
     client.channels.get('test').status
     second_token = client.auth.current_token_details
 
     expect(first_token.token).to eq('token-v1')
     expect(second_token.token).to eq('token-v2')
+
+    # Renewed once, after the server rejected the expired token
+    expect(token_count).to eq(2)
+    status_requests = captured_requests.select { |r| r.path == '/channels/test' }
+    expect(status_requests.length).to eq(3)
+    # DEVIATION: the token is Base64-encoded (see bearer).
+    expect(status_requests[0].headers['Authorization']).to eq(bearer('token-v1'))
+    expect(status_requests[1].headers['Authorization']).to eq(bearer('token-v1'))
+    expect(status_requests[2].headers['Authorization']).to eq(bearer('token-v2'))
   end
 
   # UTS: rest/unit/RSA16c/updated-after-40142-renewal-3

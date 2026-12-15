@@ -33,9 +33,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret')
@@ -55,9 +59,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -76,11 +84,15 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 },
-          { 'target' => 'revocationKey:group-1', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 },
-          { 'target' => 'channel:secret', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 3,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 },
+            { 'target' => 'revocationKey:group-1', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 },
+            { 'target' => 'channel:secret', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -97,14 +109,10 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
 
   # UTS: rest/unit/RSA17c/all-success-result-0
   it 'RSA17c - all success result', deviation: unimplemented do
-    # UTS SPEC ERROR: the specification stubs a bare array here while asserting the
-    # BatchResult envelope's fields, and its own "Server Response Format" section says the
-    # server answers with that envelope. The envelope is stubbed instead; the assertions
-    # are the specification's. See the deviations fragment.
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
-        req.respond_with(200, {
+        req.respond_with(201, {
           'successCount' => 2,
           'failureCount' => 0,
           'results' => [
@@ -131,7 +139,7 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
-        req.respond_with(200, {
+        req.respond_with(201, {
           'successCount' => 1,
           'failureCount' => 1,
           'results' => [
@@ -182,12 +190,10 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
 
   # UTS: rest/unit/TRS2/success-result-attributes-0
   it 'TRS2 - success result contains target, appliesAt, and issuedBefore', deviation: unimplemented do
-    # UTS SPEC ERROR: a bare array stubbed while the assertions read the envelope's
-    # results, as in RSA17c/all-success-result-0. The envelope is stubbed instead.
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
-        req.respond_with(200, {
+        req.respond_with(201, {
           'successCount' => 1,
           'failureCount' => 0,
           'results' => [
@@ -203,8 +209,9 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
     success = result.results[0]
     expect(success).to be_a(Ably::Models::TokenRevocationSuccessResult)
     expect(success.target).to eq('clientId:alice')
-    # NOTE: the specification compares with milliseconds; TRS2b/TRS2c type both as Time,
-    # which is how ably-ruby exposes every other timestamp (TokenDetails#expires, say).
+    # UTS SPEC ERROR: the specification compares with milliseconds; TRS2b/TRS2c type both
+    # as Time, which is how ably-ruby exposes every other timestamp (TokenDetails#expires,
+    # say). Raised as ably/specification#611.
     expect(success.issued_before).to eq(time_from_ms(1700000000000))
     expect(success.applies_at).to eq(time_from_ms(1700000001000))
   end
@@ -244,7 +251,7 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [])
+        req.respond_with(201, { 'successCount' => 0, 'failureCount' => 0, 'results' => [] })
       end
     )
     client = rest_client(mock_http, token: 'a.token.string')
@@ -266,7 +273,7 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [])
+        req.respond_with(201, { 'successCount' => 0, 'failureCount' => 0, 'results' => [] })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_token_auth: true)
@@ -286,9 +293,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1699999000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1699999000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -307,9 +318,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -328,9 +343,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000030000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000030000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -349,9 +368,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -370,9 +393,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1699999000000, 'appliesAt' => 1700000030000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1699999000000, 'appliesAt' => 1700000030000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret', use_binary_protocol: false)
@@ -414,9 +441,13 @@ RSpec.describe 'UTS rest/unit/auth/revoke_tokens' do
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: lambda do |req|
         captured_requests << req
-        req.respond_with(200, [
-          { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
-        ])
+        req.respond_with(201, {
+          'successCount' => 1,
+          'failureCount' => 0,
+          'results' => [
+            { 'target' => 'clientId:alice', 'issuedBefore' => 1700000000000, 'appliesAt' => 1700000001000 }
+          ]
+        })
       end
     )
     client = rest_client(mock_http, key: 'appId.keyName:keySecret')

@@ -2,7 +2,7 @@
 
 # Derived from uts/rest/integration/batch_presence.md in ably/specification.
 #
-# Spec points: RSC24, BGR2, BGF2
+# Spec points: RSC24, BGR2, BGR2b1, BGR2b2, BGF2
 
 require 'uts/uts_helper'
 
@@ -158,7 +158,7 @@ RSpec.describe 'UTS rest/integration/batch_presence' do
     end
 
     # UTS: rest/integration/RSC24/empty-channel-presence-2
-    it 'RSC24 - batchPresence with empty channel returns empty presence array', deviation: batch_presence_unimplemented do
+    it 'RSC24, BGR2b1, BGR2b2 - batchPresence with empty channel returns empty presence array', deviation: batch_presence_unimplemented do
       empty_channel = "batch-empty-#{random_id}"
       populated_channel = "batch-populated-#{random_id}"
 
@@ -176,7 +176,10 @@ RSpec.describe 'UTS rest/integration/batch_presence' do
         empty_result = result.results.find { |r| r.channel == empty_channel }
         populated_result = result.results.find { |r| r.channel == populated_channel }
 
+        # The wire result has no presence key and no error, so it is a success result
+        # (BGR2b2) whose presence is an empty array (BGR2b1), not nil.
         expect(empty_result).to be_a(Ably::Models::BatchPresenceSuccessResult)
+        expect(empty_result.presence).to be_a(Array)
         expect(empty_result.presence.length).to eq(0)
 
         expect(populated_result).to be_a(Ably::Models::BatchPresenceSuccessResult)
