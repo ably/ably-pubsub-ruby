@@ -9,6 +9,10 @@ Read `uts/docs/writing-derived-tests.md` in the specification repository before 
 or changing tests here, and `uts/docs/integration-testing.md` for the integration tier.
 Record anything that departs from a specification in [deviations.md](deviations.md).
 
+The tests are derived from ably/specification at `33505500`. To re-derive, diff
+`uts/rest` from that commit to the new one, update the affected tests, and record the
+new commit here and at the top of [deviations.md](deviations.md).
+
 The derived tests don't depend on `spec/spec_helper.rb`. They load
 [uts_helper.rb](uts_helper.rb) instead, which brings in none of EventMachine, WebMock
 or the legacy support files.
@@ -106,7 +110,7 @@ end
 | `encode_uri_component(x)` / `now()` | `encode_uri_component(x)` / `now_ms`. `as_ms(time)` turns a Ruby `Time` into milliseconds |
 | `"Bearer " + token` in an assertion | `bearer(token)`: ably-ruby always Base64-encodes the token, which RSA3b allows |
 | `parse_json(request.body)` for a single published message | `published_messages(request)`: ably-ruby sends one message as an object, not an array of one |
-| `generate_jwt(...)` | `generate_jwt(key_name:, key_secret:, ttl:, client_id:, capability:, expires_at:)` |
+| `generate_jwt(...)` | `generate_jwt(key_name:, key_secret:, ttl:, client_id:, capability:, expires_at:, issued_at:, client_type:)`. Integration tests pass `client_type: UTS::SDK_CLIENT_TYPE` (see deviations.md) |
 | `logHandler` | a `::Logger` passed as `logger:`, with a formatter that records each line |
 
 Absent values are `nil`. A DateTime in the pseudocode is a Ruby `Time`.

@@ -7,9 +7,6 @@
 require 'uts/uts_helper'
 
 RSpec.describe 'UTS rest/integration/publish' do
-  server_side_token_publish_refused = 'RSL1m4: a token-authenticated publish from the server package is refused with ' \
-                                      '40167, as its agent declares the server side'
-
   with_protocol_variants do
     # UTS: rest/integration/RSL1d/publish-failure-error-0
     it 'RSL1d - Error indication on publish failure' do
@@ -84,12 +81,16 @@ RSpec.describe 'UTS rest/integration/publish' do
     end
 
     # UTS: rest/integration/RSL1m4/clientid-mismatch-rejected-0
-    it 'RSL1m4 - ClientId mismatch rejection', deviation: server_side_token_publish_refused do
-      key_client = sandbox_rest_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
+    it 'RSL1m4 - ClientId mismatch rejection' do
+      # UTS SPEC ERROR: the specification gets the token from requestToken(), but an Ably
+      # Token can't carry the x-ably-clientType claim, and Ably refuses a token without it
+      # from the server package's clients with 40167. A JWT carrying the same clientId and
+      # the claim is used instead. Raised as ably/specification#617.
+      key = sandbox.key(0)
+      jwt = generate_jwt(key_name: key.key_name, key_secret: key.key_secret, ttl: 3_600_000,
+                         client_id: 'authenticated-client-id', client_type: UTS::SDK_CLIENT_TYPE)
 
-      token_details = key_client.auth.request_token(client_id: 'authenticated-client-id')
-
-      token_client = sandbox_rest_client(token: token_details.token, use_binary_protocol: use_binary_protocol)
+      token_client = sandbox_rest_client(token: jwt, use_binary_protocol: use_binary_protocol)
       channel = token_client.channels.get("clientid-mismatch-#{random_id}")
 
       expect {

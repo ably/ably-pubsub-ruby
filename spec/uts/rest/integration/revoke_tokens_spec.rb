@@ -11,10 +11,6 @@ require 'openssl'
 
 RSpec.describe 'UTS rest/integration/revoke_tokens' do
   revoke_tokens_unimplemented = 'RSA17: Auth#revoke_tokens is not implemented'
-  # These two also need a realtime connection on a token, which the sandbox refuses with
-  # 40167 for a client declaring the server side.
-  revoke_tokens_and_token_connection = 'RSA17: Auth#revoke_tokens is not implemented; ' \
-                                       'the server package\'s token-authenticated realtime connection is refused with 40167'
 
   # The specifications' Realtime client, used here to observe a revocation. The library's
   # realtime client runs on EventMachine, so the reactor runs on a background thread for
@@ -92,13 +88,18 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
   let(:revocable_key) { sandbox.key(4).key_str }
 
   # UTS: rest/integration/RSA17g/revoke-token-prevents-use-0
-  it 'RSA17g, RSA17b, RSA17c, TRS2 - Token revocation prevents subsequent use', deviation: revoke_tokens_and_token_connection do
+  it 'RSA17g, RSA17b, RSA17c, TRS2 - Token revocation prevents subsequent use', deviation: revoke_tokens_unimplemented do
     client_id = "revoke-client-#{random_id}"
 
     key_client = sandbox_rest_client(revocable_key, use_binary_protocol: false)
-    token_details = key_client.auth.request_token(client_id: client_id)
+    # UTS SPEC ERROR: the specification connects on an Ably Token from requestToken(),
+    # which can't carry the x-ably-clientType claim, so the server package's connection is
+    # refused with 40167. A JWT signed with the revocable key, carrying the clientId and
+    # the claim, is used instead. Raised as ably/specification#617.
+    jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last,
+                       ttl: 3_600_000, client_id: client_id, client_type: UTS::SDK_CLIENT_TYPE)
 
-    realtime = realtime_client(token: token_details, use_binary_protocol: false)
+    realtime = realtime_client(token: jwt, use_binary_protocol: false)
     await_connected(realtime)
 
     disconnected = once_disconnected(realtime)
@@ -113,8 +114,10 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     success = revoke_result.results[0]
     expect(success).to be_a(Ably::Models::TokenRevocationSuccessResult)
     expect(success.target).to eq("clientId:#{client_id}")
-    expect(success.issued_before).to be_a(Numeric)
-    expect(success.applies_at).to be_a(Numeric)
+    # UTS SPEC ERROR: the specification asserts numbers; TRS2b/TRS2c type both as Time.
+    # Raised as ably/specification#611.
+    expect(success.issued_before).to be_a(Time)
+    expect(success.applies_at).to be_a(Time)
 
     state_change = await_state_change(disconnected, 'disconnected')
     expect(state_change.reason.code).to eq(40141)
@@ -122,7 +125,8 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
 
   # UTS: rest/integration/RSA17d/token-auth-revoke-rejected-0
   it 'RSA17d - Token auth client rejected', deviation: revoke_tokens_unimplemented do
-    jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last, ttl: 3_600_000)
+    jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last, ttl: 3_600_000,
+                       client_type: UTS::SDK_CLIENT_TYPE)
 
     token_rest = sandbox_rest_client(token: jwt, use_binary_protocol: false)
 
@@ -156,13 +160,18 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
   end
 
   # UTS: rest/integration/RSA17c/mixed-success-failure-0
-  it 'RSA17c, TRF2 - Mixed success and failure (invalid specifier type)', deviation: revoke_tokens_and_token_connection do
+  it 'RSA17c, TRF2 - Mixed success and failure (invalid specifier type)', deviation: revoke_tokens_unimplemented do
     client_id = "revoke-mixed-client-#{random_id}"
 
     key_client = sandbox_rest_client(revocable_key, use_binary_protocol: false)
-    token_details = key_client.auth.request_token(client_id: client_id)
+    # UTS SPEC ERROR: the specification connects on an Ably Token from requestToken(),
+    # which can't carry the x-ably-clientType claim, so the server package's connection is
+    # refused with 40167. A JWT signed with the revocable key, carrying the clientId and
+    # the claim, is used instead. Raised as ably/specification#617.
+    jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last,
+                       ttl: 3_600_000, client_id: client_id, client_type: UTS::SDK_CLIENT_TYPE)
 
-    realtime = realtime_client(token: token_details, use_binary_protocol: false)
+    realtime = realtime_client(token: jwt, use_binary_protocol: false)
     await_connected(realtime)
 
     disconnected = once_disconnected(realtime)
@@ -179,8 +188,10 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     success = revoke_result.results[0]
     expect(success).to be_a(Ably::Models::TokenRevocationSuccessResult)
     expect(success.target).to eq("clientId:#{client_id}")
-    expect(success.issued_before).to be_a(Numeric)
-    expect(success.applies_at).to be_a(Numeric)
+    # UTS SPEC ERROR: the specification asserts numbers; TRS2b/TRS2c type both as Time.
+    # Raised as ably/specification#611.
+    expect(success.issued_before).to be_a(Time)
+    expect(success.applies_at).to be_a(Time)
 
     failure = revoke_result.results[1]
     expect(failure).to be_a(Ably::Models::TokenRevocationFailureResult)

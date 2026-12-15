@@ -9,10 +9,12 @@ require 'base64'
 require 'json'
 require 'openssl'
 
+# UTS SPEC ERROR: every client here comes from the server package, which declares the
+# server side, and Ably refuses a declared server on a token without an
+# x-ably-clientType claim with 40167. Each JWT therefore carries the claim
+# (client_type: UTS::SDK_CLIENT_TYPE). The native-token tests can't carry it; they pass
+# only because channel status doesn't check it. Raised as ably/specification#617.
 RSpec.describe 'UTS rest/integration/auth' do
-  server_side_token_publish_refused = 'RSA8: a token-authenticated publish from the server package is refused with ' \
-                                      '40167, as its agent declares the server side'
-
   def extract_key_name(key_str)
     key_str.split(':').first
   end
@@ -36,7 +38,8 @@ RSpec.describe 'UTS rest/integration/auth' do
 
   # UTS: rest/integration/RSA8/token-auth-jwt-0
   it 'RSA8 - Token auth with JWT' do
-    jwt = generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key), ttl: 3_600_000)
+    jwt = generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key),
+                       client_type: UTS::SDK_CLIENT_TYPE, ttl: 3_600_000)
 
     channel_name = "test-RSA8-jwt-#{random_id}"
     client = sandbox_rest_client(token: jwt, use_binary_protocol: false)
@@ -86,6 +89,7 @@ RSpec.describe 'UTS rest/integration/auth' do
       generate_jwt(
         key_name: extract_key_name(api_key),
         key_secret: extract_key_secret(api_key),
+        client_type: UTS::SDK_CLIENT_TYPE,
         client_id: params[:client_id],
         # Ruby's TokenParams#ttl is in seconds; generate_jwt takes milliseconds.
         ttl: params[:ttl] ? params[:ttl] * 1000 : 3_600_000
@@ -120,10 +124,12 @@ RSpec.describe 'UTS rest/integration/auth' do
     auth_callback = lambda do |_params|
       callback_count += 1
       if callback_count == 1
-        generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key),
-                     expires_at: Time.now - 5)
+        generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key), client_type: UTS::SDK_CLIENT_TYPE,
+                     # iat backdated past exp: a negative lifetime is refused with
+                     # 400/40003, which is not a token error and doesn't trigger renewal
+                     expires_at: Time.now - 5, issued_at: Time.now - 3600)
       else
-        generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key),
+        generate_jwt(key_name: extract_key_name(api_key), key_secret: extract_key_secret(api_key), client_type: UTS::SDK_CLIENT_TYPE,
                      ttl: 3_600_000)
       end
     end
@@ -139,13 +145,14 @@ RSpec.describe 'UTS rest/integration/auth' do
   end
 
   # UTS: rest/integration/RSA8/capability-restriction-4
-  it 'RSA8 - Capability restriction', deviation: server_side_token_publish_refused do
+  it 'RSA8 - Capability restriction' do
     allowed_channel = "test-RSA8-cap-allowed-#{random_id}"
     denied_channel = "test-RSA8-cap-denied-#{random_id}"
 
     jwt = generate_jwt(
       key_name: extract_key_name(api_key),
       key_secret: extract_key_secret(api_key),
+      client_type: UTS::SDK_CLIENT_TYPE,
       capability: "{\"#{allowed_channel}\":[\"publish\",\"subscribe\"]}",
       ttl: 3_600_000
     )

@@ -6,6 +6,8 @@ tests. The four headings are the ones `uts/docs/writing-derived-tests.md` asks f
 They appear in that order, even when a section has no entries. A `## Not applicable`
 section and a `## Candidate issues` list follow them.
 
+The tests are derived from ably/specification at `33505500` (main on 15 December 2026).
+
 Test names below are UTS Test IDs (`rest/unit/...` or `rest/integration/...`, prefix
 dropped where the tier is clear), with the spec file under `spec/uts/rest/` that holds them.
 A test tagged `deviation:` holds the spec-correct assertion for behaviour the SDK gets
@@ -13,21 +15,21 @@ wrong; one tagged `spec_error:` is derived from a specification that is itself w
 are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts ably-ruby's
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
-**Counts.** Unit tier: 528 examples (11 of them harness tests), 185 gated and 15 not
-applicable; all 185 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122 examples, 39 pending: 37 gated and 2
-`skip` (the two `push_channels` tests).
-597 Test IDs in all.
+**Counts.** Unit tier: 530 examples (11 of them harness tests), 187 gated and 15 not
+applicable; all 187 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
+examples, 36 pending: 34 gated and 2 `skip` (the two `push_channels` tests).
+599 Test IDs in all.
 
-**Most significant finding.** Every client built by the `ably-pubsub-server` package is
-refused on token auth with 401/40167, on reads such as `history` as well as on publish.
-See [the server package entry](#token-auth-is-refused-with-40167-for-every-client-the-server-package-builds).
+**Token auth and the server package.** Every client the `ably-pubsub-server` package builds
+declares the server side, and Ably refuses a declared server on any token that isn't a JWT
+carrying `x-ably-clientType: server` (401/40167). The specifications don't allow for this,
+so the integration tests' JWTs carry the claim. See
+[the UTS Spec Errors entry](#token-auth-tests-assume-a-client-that-doesnt-declare-the-server-side).
 
 **Choices that need a maintainer's decision:**
 
 - `RSA10k/authorize-query-time-0` passes ungated only because `Auth#authorize` keeps the
   constructor key, which contradicts RSA10j. See UTS Spec Errors.
-- The `batch_publish.md` fixtures (RSC22) were corrected to the v3+ `BatchResult` envelope,
-  and the `revoke_tokens.md` fixtures partly so. See UTS Spec Errors.
 - Whether a clientId learned from a token should be immutable, and whether an authUrl
   `TokenDetails` without `issued` is an SDK bug or a fixture fault. See Failing Tests, Auth.
 - `PushChannel`/`LocalDevice` (RSH7, RSH8) are gated as unimplemented but could be
@@ -35,35 +37,39 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ## UTS Spec Errors
 
-### Local token-expiry detection required without a server clock offset
+### Token-auth tests assume a client that doesn't declare the server side
 
-- **Spec points:** RSA4a2, RSA4b1, RSA16c, RSA10k.
-- **UTS says:** a client holding an expired token detects it locally before sending. In
-  `RSA4a2/expired-token-no-renewal-0`, a client built from an expired `TokenDetails` with
-  no means of renewal fails with 40171 and makes no request. In `RSA4b1/preemptive-renewal-0`
-  and `RSA16c/updated-after-expiry-renewal-2`, an authCallback client renews before sending.
-- **features.md says:** RSA4a2 is about the server's response: on a 401 with a 40140–40149
-  token error, indicate 40171 and don't retry. Local detection is optional (RSA4b1), and
-  only applies once the client has queried the server time and stored the clock offset
-  (RSA10k), judging expiry by service time. None of these setups queries the time. A
-  conforming client that sends the request gets the mock's 200 and succeeds, so it can't
-  pass `RSA4a2/expired-token-no-renewal-0`.
-- **SDK:** `Auth#authorize_when_necessary` checks expiry against the local clock when it
-  has no offset (`Auth#current_time`), and counts a token as expired 15 s early
-  (`TokenDetails::TOKEN_EXPIRY_BUFFER`). In the RSA4a2 case it then tries to sign a new
-  token request and raises `TokenRequestFailed` ("Key Name and Key Secret are required…")
-  with `code` nil, not 40171. No request is made.
-- **Tests:** `RSA4a2/expired-token-no-renewal-0` (`unit/auth/auth_scheme_spec.rb`), gated
-  `spec_error:`. `RSA4b1/preemptive-renewal-0` (`unit/auth/token_renewal_spec.rb`) passes
-  as written and isn't gated. `RSA16c/updated-after-expiry-renewal-2`
-  (`unit/auth/token_details_spec.rb`) is gated `deviation:` for an unrelated reason (the
-  clientId change, under Failing Tests). Nothing needs fixing in the SDK; the spec needs
-  fixing so SDKs that skip the optional check don't fail. If RSA4a2 is reworked to use a
-  server 401/4014x, the missing 40171 is already recorded as a deviation
-  (`RSA4a2/no-renewal-without-callback-0`, Failing Tests, Auth).
+- **Raised as:** ably/specification#617.
+- **Spec points:** RSL1m4 (`integration/publish.md`), RSA8 (`integration/auth.md`), and the
+  realtime setup of RSA17g/RSA17c (`integration/revoke_tokens.md`).
+- **UTS says:** a client on an Ably Token from `requestToken()`, or on a JWT with no client-type
+  claim, publishes, reads and connects like any other.
+- **What's wrong:** every client here comes from `Ably::PubSub::Server.create_http_client` /
+  `create_realtime_client`, which add `ably-pubsub-server` to `Ably-Agent`. Ably refuses a
+  declared server on any token without the `x-ably-clientType: server` claim with 401/40167
+  ("a connection or request may only declare itself as a server via a signed
+  x-ably-clientType token claim"). That is documented behaviour
+  ([server clients and token auth](https://ably.com/docs/auth/token#server-token-auth)). An
+  Ably Token can't carry the claim. Measured on 2026-12-15: publish, `history` and `stats`
+  are refused; channel status (`GET /channels/<name>`) and `time` are not, so the
+  channel-status token tests pass whether or not the claim is present.
+- **Tests:** each JWT in `integration/auth_spec.rb` and `integration/revoke_tokens_spec.rb`
+  carries the claim (`generate_jwt(client_type: UTS::SDK_CLIENT_TYPE)`).
+  `RSL1m4/clientid-mismatch-rejected-0` (`integration/publish_spec.rb`) and the realtime
+  setup of `RSA17g/revoke-token-prevents-use-0` and `RSA17c/mixed-success-failure-0` use a
+  JWT carrying the same clientId and the claim in place of the `requestToken()` token. Each
+  site carries a `# UTS SPEC ERROR:` comment. RSL1m4 and `RSA8/capability-restriction-4` now
+  pass, getting 40012 and 40160 as specified; the RSA17 realtime connection succeeds, and
+  those two stay gated as unimplemented. `RSA8/token-auth-native-1` and
+  `RSA8/auth-callback-token-request-2` keep their Ably Tokens and pass only on channel status.
+- **SDK follow-ups (not test failures):** the SDK can't issue a token its own server clients
+  accept (`request_token` and `create_token_request` make Ably Tokens, and there's no JWT
+  helper); a server client on token auth is built without warning and fails on first use;
+  and `UPDATING.md` offers `create_http_client(token: 'token')` with no caveat.
 
 ### RSA10j fixture answers the authUrl with a channel body
 
+- **Raised as:** ably/specification#608.
 - **Spec points:** RSA10j, RSA8e, RSA8c. Test: `RSA10j/authorize-supersedes-authoptions-key-0`
   (`unit/auth/authorize_spec.rb`).
 - **UTS says:** the first `authorize(authOptions: {authUrl: "https://new-auth.example.com/token"})`
@@ -80,6 +86,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSA10k contradicts RSA10j in the same file (not gated)
 
+- **Raised as:** ably/specification#575 (not by us).
 - **Spec points:** RSA10k, RSA8e, RSA10j. Test: `RSA10k/authorize-query-time-0`
   (`unit/auth/authorize_spec.rb`).
 - **UTS says:** a key-authenticated client calls `authorize(authOptions: {queryTime: true})`;
@@ -93,13 +100,15 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSA15a requires the constructor to throw
 
+- **Raised as:** ably/specification#610.
 - **Spec points:** RSA15a, RSA15c, RSA7. Test: `RSA15a/token-clientid-must-match-0`
   (`unit/auth/client_id_spec.rb`).
 - **UTS says:** `Rest(clientId: "my-client", tokenDetails: {clientId: "other-client"})`
   throws 40102 at construction.
 - **features.md says:** RSA15c puts the REST error after "an auth request which uses a
-  TokenDetails…". The RSA7 note says the timing "(constructor vs first use) may vary by
-  implementation". features.md gives no error code; 40102 comes from the UTS.
+  TokenDetails…", and gives no error code; 40102 comes from the UTS. The UTS's own RSA7
+  test in the same file (`client_id.md`) notes that the timing "(constructor vs first use)
+  may vary by implementation".
 - **SDK:** construction doesn't raise ("Mismatched token clientId", Failing Tests, Auth).
 - **Tests:** gated `spec_error:`. The REST behaviour is covered with open timing by
   `RSA7/clientid-mismatch-error-1` and `RSA15c/incompatible-clientid-error-0`, both gated
@@ -107,6 +116,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSA16d asserts that `authorize()` switches a client to basic auth
 
+- **Raised as:** ably/specification#609.
 - **Spec points:** RSA16d, RSA10a, RSA10e. Test: `RSA16d/null-after-switch-to-basic-3`
   (`unit/auth/token_details_spec.rb`).
 - **UTS says:** after `authorize(authOptions: {key, useTokenAuth: false})`, `tokenDetails`
@@ -118,45 +128,22 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
   channel status, so `current_token_details` is a junk TokenDetails, not nil.
 - **Tests:** derived as written, gated `spec_error:`.
 
-### revoke_tokens.md: bare-array fixtures, and millisecond timestamps where TRS2 says Time
+### TRS2 timestamps asserted as milliseconds where TRS2 says Time
 
-- **Spec points:** RSA17c, BAR2, TRS2. Tests (`unit/auth/revoke_tokens_spec.rb`):
-  `RSA17c/all-success-result-0`, `TRS2/success-result-attributes-0`, and the request-only
-  tests RSA17g, RSA17b (both), RSA17e (both), RSA17f (all three) and
-  `RSA17/request-uses-basic-auth-0`.
-- **UTS says:** the file's own "Server Response Format" section gives the
-  `{successCount, failureCount, results}` envelope, yet RSA17c_1 and TRS2_1 stub a bare
-  legacy array and then assert the envelope's fields. The request-only tests stub bare
-  arrays too. TRS2_1 compares `issuedBefore`/`appliesAt` with millisecond integers.
-- **features.md says:** RSA17c returns a `BatchResult` (BAR2: `successCount`,
-  `failureCount`, `results`). TRS2b and TRS2c type the two timestamps as `Time`.
-- **Tests:** RSA17c_1 and TRS2_1 stub the envelope and keep the spec's assertions, with a
-  `# UTS SPEC ERROR:` comment; TRS2_1 compares against `Time`s, with a NOTE. The
-  request-only tests keep the bare arrays as written; when `revoke_tokens` lands, an
-  implementation that parses the envelope may choke on them, and those fixtures will need
-  correcting then. Every test in the file is gated anyway (unimplemented, Failing Tests).
-
-### batch_publish.md mocks use the legacy (pre-v3) response format
-
-- **Spec points:** RSC22b, RSC22c, BAR2, BPR2, BPF2, RSC7e, CSV2b.
-- **UTS says:** every mock returns per-channel results directly: a bare
-  `{channel, messageId, serials}` object for a single spec (RSC22c3), or a flat array.
-  `RSC22_Headers1` asserts `X-Ably-Version: 2`.
-- **features.md says:** RSC7e/CSV2b require `X-Ably-Version` to be the protocol version the
-  SDK implements (ably-ruby sends `5`, `Ably::PROTOCOL_VERSION`). RSC22b says the response
-  is an array of `BatchResult`s, one per spec, and the single-spec overload extracts the
-  one element. `batch_presence.md`'s own "Server Response Format" describes that envelope
-  for v>=3 and calls the flat format legacy, so the sibling specs contradict each other.
-  ably-python measured the sandbox at v5 and got the envelope (ably/specification#559).
-- **Tests:** every `unit/batch_publish_spec.rb` fixture is corrected to
-  `[ {successCount, failureCount, results: [...]} ]` through `batch_response`, with a
-  `# UTS SPEC ERROR:` note in the file header and at RSC22c3. Assertions stand as written,
-  and the tests stay gated as unimplemented. `RSC22/standard-headers-included-0`
-  (`RSC22_Headers1`) asserts `'2'` as written and is gated `spec_error:`.
-  **Maintainer decision:** whether to keep the corrected fixtures.
+- **Raised as:** ably/specification#611.
+- **Spec points:** TRS2b, TRS2c. Tests: `TRS2/success-result-attributes-0`
+  (`unit/auth/revoke_tokens_spec.rb`); `RSA17g/revoke-token-prevents-use-0` and
+  `RSA17c/mixed-success-failure-0` (`integration/revoke_tokens_spec.rb`).
+- **UTS says:** the unit test compares `issuedBefore`/`appliesAt` with millisecond integers;
+  the integration tests assert `IS number`.
+- **features.md says:** TRS2b and TRS2c type both as `Time`, which may be an idiomatic time
+  type (features.md names Ruby's `Time`).
+- **Tests:** compare against, or assert, `Time`, with a `# UTS SPEC ERROR:` comment. Every
+  test in both files is gated anyway (unimplemented, Failing Tests).
 
 ### RSL1i size-limit fixture ignores the message name
 
+- **Raised as:** ably/specification#612.
 - **Spec points:** RSL1i, TM6a. Test: `RSL1i/message-size-limit-0` (`unit/channel/publish_spec.rb`).
 - **UTS says:** publishing `name: "event"` with `"x" * size` as data passes at 1024 bytes
   under `maxMessageSize: 1024`.
@@ -168,6 +155,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### Generated message ids asserted to be URL-safe base64
 
+- **Raised as:** ably/specification#613.
 - **Spec points:** RSL1k1, RSAN1c4. Tests: `RSL1k1/message-id-format-1`
   (`unit/channel/idempotency_spec.rb`); `RSAN1c4/idempotent-id-generated-0`
   (`unit/channel/annotations_spec.rb`).
@@ -183,9 +171,10 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### Single-message publish body asserted to be an array (not gated)
 
+- **Raised as:** ably/specification#612.
 - **Spec points:** RSL1a, RSL1b. Test: `RSL1a/publish-name-and-data-0` (`unit/channel/publish_spec.rb`).
-- **UTS says:** `body IS List`, while the NOTE directly above says SDKs MAY send a single
-  message as an object or a one-element array. ably-ruby sends an object.
+- **UTS says:** `body IS List`, while the NOTE directly below it says SDKs MAY send a
+  single message as an object or a one-element array. ably-ruby sends an object.
 - **Tests:** every test in `publish_spec.rb` and `idempotency_spec.rb` that indexes a
   single-message body reads it through the shared `published_messages` helper that wraps an
   object in an array, per the note. Minor; the spec should drop the `IS List` assertion or
@@ -193,6 +182,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSC7d's Agent pattern rejects a hyphenated library name
 
+- **Raised as:** ably/specification#614.
 - **Spec points:** RSC7d, RSC7d1. Test: `RSC7d/ably-agent-header-format-0` (`unit/rest_client_spec.rb`).
 - **UTS says:** `Ably-Agent` matches `ably-[a-z]+/[0-9]+\.[0-9]+\.[0-9]+`.
 - **features.md says:** RSC7d1 asks only for space-separated `key[/value]` entries,
@@ -205,6 +195,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSC18 tests the Basic Auth refusal through `time()`, which never uses Basic Auth
 
+- **Raised as:** ably/specification#614.
 - **Spec points:** RSC18, RSA1, RSC16. Test: `RSC18/basic-auth-over-http-rejected-1`
   (`unit/rest_client_spec.rb`).
 - **UTS says:** a key client with `tls: false` calling `time()` gets an error mentioning
@@ -222,6 +213,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### Spec points mislabelled in two type specs (not gated)
 
+- **Raised as:** ably/specification#616.
 - `message_types.md`, `TM2a/message-attributes-0`: labels name TM2b, data TM2c, clientId
   TM2d, connectionId TM2e, encoding TM2g, extras TM2h and serial TM2i. features.md has
   clientId TM2b, connectionId TM2c, data TM2d, encoding TM2e, name TM2g, extras TM2i,
@@ -233,6 +225,7 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### RSL4 fixture test loads a file ably-common doesn't have
 
+- **Raised as:** ably/specification#615.
 - **Spec point:** RSL4. Test: `RSL4/encoding-fixtures-ably-common-0` (`unit/encoding/message_encoding_spec.rb`).
 - **UTS says:** load `encoding.json` with `input_data`, `expected_wire_data`,
   `expected_encoding` and `use_binary_protocol`. No such file exists in
@@ -244,7 +237,16 @@ See [the server package entry](#token-auth-is-refused-with-40167-for-every-clien
 
 ### A section with no Test ID
 
-`message_encoding.md` "RSL4 - Empty object encoding" has no Test ID, so it isn't derived.
+Raised as ably/specification#615. `message_encoding.md` "RSL4 - Empty object encoding" has
+no Test ID, so it isn't derived.
+
+### TG4's last-page test accepts an empty page (not gated)
+
+- **Raised as:** ably/specification#616.
+- **Spec point:** TG4. Test: `TG/next-on-last-page-3` (`unit/types/paginated_result_spec.rb`).
+- **UTS says:** `next()` on the last page may return null or an empty page (or throw).
+- **features.md says:** TG4: "If there are no further pages, then `null` is returned".
+- **Tests:** derived as written. ably-ruby's `next` returns nil there, so it passes either way.
 
 ## Failing Tests
 
@@ -271,9 +273,8 @@ unless noted.
   `BatchPresenceSuccessResult` (`channel`, `presence`), `BatchPresenceFailureResult` /
   `BatchPublishFailureResult` (`channel`, `error` as `Ably::Models::ErrorInfo`) and
   `BatchPublishSuccessResult` (`channel`, `message_id`, `serials`).
-- **Tests:** all 13 in `unit/batch_presence_spec.rb`; 27 of 28 in `unit/batch_publish_spec.rb`
-  (the 28th is the `X-Ably-Version` spec error); all 3 in `integration/batch_presence_spec.rb`
-  on both protocols. In the integration tests the realtime `enter_client` setup succeeds,
+- **Tests:** all 14 in `unit/batch_presence_spec.rb`; all 28 in `unit/batch_publish_spec.rb`;
+  all 3 in `integration/batch_presence_spec.rb` on both protocols. In the integration tests the realtime `enter_client` setup succeeds,
   then each fails at `batch_presence`.
 - **Status:** open (unimplemented).
 
@@ -288,10 +289,10 @@ unless noted.
 - **API the tests assume:** `client.auth.revoke_tokens([Ably::Models::TokenRevocationTargetSpecifier.new(type:, value:)], issued_before:, allow_reauth_margin:)`;
   the result has `success_count`, `failure_count` and `results`, each result `target`,
   `issued_before`, `applies_at` and `error`.
-- **Tests:** all 17 in `unit/auth/revoke_tokens_spec.rb` (NameError). All 4 in
-  `integration/revoke_tokens_spec.rb`: `RSA17d` and `RSA17e` fail with NameError;
-  `RSA17g/revoke-token-prevents-use-0` and `RSA17c/mixed-success-failure-0` fail earlier,
-  at the 40167 realtime connect (Server package, below), and their gate names both causes.
+- **Tests:** all 17 in `unit/auth/revoke_tokens_spec.rb` and all 4 in
+  `integration/revoke_tokens_spec.rb` (NameError). In `RSA17g/revoke-token-prevents-use-0`
+  and `RSA17c/mixed-success-failure-0` the realtime connection on a JWT carrying the
+  client-type claim succeeds first (see UTS Spec Errors).
 - **Status:** open (unimplemented).
 
 #### Message read, versions, patch and annotation APIs
@@ -423,6 +424,28 @@ unless noted.
 - **Status:** open bug. ably-python had the same fault and now also accepts a `token` key
   (a TokenRequest never has one). ably-js uses the same `issued` heuristic, so a maintainer
   should decide whether the fix belongs in the SDK or the spec fixture.
+
+#### Expiry is judged locally without a server time offset
+
+- **Spec points:** RSA4b1, RSA4b, RSA4a2, RSA10k.
+- **Spec says:** local expiry detection is optional (RSA4b1), and only once the client has
+  queried the server time and persisted the offset (RSA10k), judging expiry by Ably time.
+  Without an offset the client sends the token, and renews on the server's 4014x token error
+  (RSA4b) or, with no means of renewal, reports 40171 (RSA4a2).
+- **SDK:** `Auth#authorize_when_necessary` (`core/lib/ably/auth.rb`) checks
+  `TokenDetails#expired?` against `Auth#current_time`, which is the local clock when no
+  offset is held, and counts a token as expired 15 s early
+  (`TokenDetails::TOKEN_EXPIRY_BUFFER`). So it renews before sending:
+  `RSA4b/renewal-on-token-error-5` sees one history request with the fresh token, not the
+  rejected expired one and then the fresh one. With no means of renewal
+  (`RSA4a2/expired-token-no-renewal-0`) it tries to sign a token request without a key and
+  raises `TokenRequestFailed` with no code, sending nothing.
+- **Tests:** `RSA4a2/expired-token-no-renewal-0` (`unit/auth/auth_scheme_spec.rb`),
+  `RSA4b/renewal-on-token-error-5` (`unit/auth/token_renewal_spec.rb`), and
+  `RSA16c/updated-after-expiry-renewal-2` (`unit/auth/token_details_spec.rb`, which fails
+  first on the clientId change below; its gate names both). `RSA4b1/preemptive-renewal-with-offset-0`
+  passes: with an offset, ably-ruby judges expiry by Ably time.
+- **Status:** open bug. Checking expiry locally only when an offset is held would fix all three.
 
 #### TokenParams go to the authUrl in Ruby's own form
 
@@ -765,40 +788,6 @@ unless noted.
 - **Tests:** gated `deviation:`. **Status:** open bug; the same applies to `save` and
   `remove`, which no test exercises with such an id.
 
-### Server package
-
-#### Token auth is refused with 40167 for every client the server package builds
-
-- **Spec points:** RSL1m4 (`publish.md`), RSA8 (`auth.md`), and the realtime setup of
-  RSA17g/RSA17c (`revoke_tokens.md`).
-- **Spec says:** a client holding a token publishes, reads and connects like any other.
-  RSL1m4 expects the sandbox to reject a mismatched `clientId` with 40012/400; RSA8 expects
-  a JWT's capability to allow the permitted channel and refuse the other with 40160/401.
-- **SDK:** every client comes from `Ably::PubSub::Server.create_http_client` /
-  `create_realtime_client`, which adds `ably-pubsub-server` to `Ably-Agent` whatever the
-  auth method. The sandbox refuses such a client on token auth with 401/40167 "a
-  connection or request may only declare itself as a server via a signed x-ably-clientType
-  token claim". This happens on publish, on `history` (a GET; confirmed by hand) and on a
-  realtime connection. Channel status (`GET /channels/<name>` through `client.request`) on
-  a token was accepted in the integration runs, which is why the other RSA8 token tests
-  pass; which endpoints enforce the check hasn't been mapped. The same token sent through
-  `Ably::Internal.create_http_client`, which sends no server agent, works, and there the
-  sandbox returns the 40012 RSL1m4 expects. So the agent causes the refusal; the spec is
-  not wrong.
-- **Root cause:** `Ably::PubSub::Server.options_with_side_agent` (`server/lib/ably/pubsub/server.rb`)
-  declares the server side on every client. Whether a token issued through
-  `Auth#request_token` could carry the `x-ably-clientType` claim hasn't been checked; the
-  specifications' tokens don't.
-- **Tests (`deviation:`; each fails with 40167 under `RUN_DEVIATIONS`):**
-  `RSL1m4/clientid-mismatch-rejected-0` on json and msgpack (`integration/publish_spec.rb`);
-  `RSA8/capability-restriction-4` (`integration/auth_spec.rb`);
-  `RSA17g/revoke-token-prevents-use-0` and `RSA17c/mixed-success-failure-0`
-  (`integration/revoke_tokens_spec.rb`), which fail at the realtime connect before reaching
-  `revoke_tokens` (gate names both causes).
-- **Status:** open; needs a product decision. With this package, nothing can use a token
-  for these REST operations or open a realtime connection on one. Either the side
-  shouldn't be declared on token auth, or tokens need a way to carry the claim.
-
 ## Adapted Tests
 
 Not recorded as deviations: ably-ruby returns `TokenDetails#expires`/`#issued`,
@@ -824,8 +813,10 @@ Hash in the TK2 test, its documented form. Presence `get`/`history` send `limit=
     `auth-callback-triggers-token-2`, `RSA1/token-auth-takes-precedence-0`,
     `RSC18/token-auth-over-non-tls-0`.
   - `unit/auth/authorize_spec.rb`: `RSA10a/authorize-default-params-0`.
+  - `unit/auth/token_details_spec.rb`: `RSA16c/updated-after-expiry-renewal-2` (gated anyway).
   - `unit/auth/token_renewal_spec.rb`: `RSA4b/renewal-on-40142-0`,
-    `RSA4b1/preemptive-renewal-0`, `RSA4b/renewal-via-authurl-2` (gated anyway),
+    `RSA4b/renewal-on-token-error-5` and `RSA4b/renewal-via-authurl-2` (gated anyway),
+    `RSA4b1/preemptive-renewal-with-offset-0`,
     `RSC10/request-retried-after-renewal-0`, whose mock routes on the same encoded value.
 - **Status:** deliberate and permitted by RSA3b.
 
@@ -927,8 +918,8 @@ aren't deviations and aren't counted as gaps.
 Distinct SDK root causes, most impactful first. Run from the repository root; integration
 commands need the sandbox.
 
-1. The server package declares the server side on token-auth clients, so token publish, `history` and realtime connections fail with 40167 (RSL1m4, RSA8, RSA17g): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/integration/publish_spec.rb -e 'ClientId mismatch rejection'`
-2. An authUrl/authCallback `TokenDetails` Hash without `issued` is sent as a TokenRequest (RSA8c, RSA4, RSA4b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_callback_spec.rb -e 'authUrl invoked for authentication'`
+1. An authUrl/authCallback `TokenDetails` Hash without `issued` is sent as a TokenRequest (RSA8c, RSA4, RSA4b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_callback_spec.rb -e 'authUrl invoked for authentication'`
+2. Expiry is judged locally without a server time offset, so an expired token is renewed before it is sent, and with no means of renewal fails without 40171 (RSA4b1, RSA4b, RSA4a2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_renewal_spec.rb -e 'renewal on token error after expiry'`
 3. A clientId learned from a token is treated as configured, so a renewed token with a new clientId is rejected (RSA7, RSA15, RSA16c): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId updated after authorize'`
 4. A mismatched token clientId is swallowed at construction, then breaks the first request with NoMethodError, with code 40012 and a lost `IncompatibleClientId` message (RSA15a, RSA15c, RSA7): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'Incompatible clientId results in error'`
 5. A token with no clientId is rejected when ClientOptions has one (RSA15a, RSA12a, RSA7d): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId passed to authCallback'`

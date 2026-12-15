@@ -6,6 +6,12 @@ require 'json'
 require 'securerandom'
 
 module UTS
+  # The +x-ably-clientType+ claim every JWT an integration test generates carries. The
+  # clients under test come from the server package, which declares the server side, and
+  # Ably refuses a declared server on a token without the claim with 40167. The
+  # specifications don't allow for this yet: ably/specification#617.
+  SDK_CLIENT_TYPE = 'server'
+
   # The sandbox app the integration specifications provision in BEFORE ALL TESTS.
   #
   # One app serves the whole run: it is created the first time a test asks for it, from

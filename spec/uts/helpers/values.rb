@@ -38,14 +38,20 @@ module UTS
     end
 
     # An Ably JWT signed with a key, for the specifications that ask a library to sign
-    # one: HS256, with the key name as +kid+. +ttl+ is in milliseconds.
-    def generate_jwt(key_name:, key_secret:, ttl: nil, client_id: nil, capability: nil, expires_at: nil)
-      issued_at = Time.now.to_i
-      expires = expires_at ? expires_at.to_i : issued_at + ((ttl || 3_600_000) / 1000)
+    # one: HS256, with the key name as +kid+. +ttl+ is in milliseconds. +issued_at+
+    # defaults to now, moved back to a second before +exp+ when that is earlier, since
+    # Ably refuses a JWT whose lifetime is negative. +client_type+ sets the
+    # +x-ably-clientType+ claim: a client declaring the server side, as every client of
+    # the server package does, is refused on any token without it (40167).
+    def generate_jwt(key_name:, key_secret:, ttl: nil, client_id: nil, capability: nil, expires_at: nil,
+                     issued_at: nil, client_type: nil)
+      expires = expires_at ? expires_at.to_i : Time.now.to_i + ((ttl || 3_600_000) / 1000)
+      iat = issued_at ? issued_at.to_i : [Time.now.to_i, expires - 1].min
       header = { 'typ' => 'JWT', 'alg' => 'HS256', 'kid' => key_name }
-      claims = { 'iat' => [issued_at, expires - 1].min, 'exp' => expires }
+      claims = { 'iat' => iat, 'exp' => expires }
       claims['x-ably-capability'] = capability if capability
       claims['x-ably-clientId'] = client_id if client_id
+      claims['x-ably-clientType'] = client_type if client_type
       signing_input = [header, claims].map { |part| Base64.urlsafe_encode64(part.to_json, padding: false) }.join('.')
       signature = OpenSSL::HMAC.digest('SHA256', key_secret, signing_input)
       "#{signing_input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
