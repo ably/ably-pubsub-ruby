@@ -6,9 +6,8 @@
 # MOP2a, MOP2b, MOP2c, UDR1, UDR2, UDR2a, TAN1, TAN2, TAN2a-TAN2l
 #
 # MessageAction is Ably::Models::Message::ACTION: toInt() is #to_i and fromInt(n) is
-# ACTION[n]. toJson is #as_json, the wire-ready Hash, and fromJson is .from_json. The types
-# the specification names but ably-ruby lacks are given the names they would have:
-# Ably::Models::MessageVersion, Ably::Models::MessageAnnotations and
+# ACTION[n]. toJson is #as_json, the wire-ready Hash, and fromJson is .from_json. The other
+# types are Ably::Models::MessageVersion, Ably::Models::MessageAnnotations and
 # Ably::Models::Annotation.
 
 require 'uts/uts_helper'
@@ -50,8 +49,7 @@ RSpec.describe 'UTS rest/unit/types/mutable_message_types' do
   end
 
   # UTS: rest/unit/TM2s/version-populated-from-wire-0
-  it 'TM2s - Message.version populated from wire',
-     deviation: 'Message#version is the raw Hash, not a MessageVersion' do
+  it 'TM2s - Message.version populated from wire' do
     msg = Ably::Models::Message.from_json(
       'serial' => 'msg-serial-1',
       'name' => 'test',
@@ -76,8 +74,7 @@ RSpec.describe 'UTS rest/unit/types/mutable_message_types' do
   end
 
   # UTS: rest/unit/TM2s1/version-defaults-from-message-0
-  it 'TM2s1, TM2s2 - Message.version defaults when not on wire',
-     deviation: 'Message#version is nil when absent from the wire (TM2s)' do
+  it 'TM2s1, TM2s2 - Message.version defaults when not on wire' do
     msg = Ably::Models::Message.from_json(
       'serial' => 'msg-serial-1',
       'timestamp' => 1700000000000,
@@ -102,8 +99,7 @@ RSpec.describe 'UTS rest/unit/types/mutable_message_types' do
   end
 
   # UTS: rest/unit/TM2u/annotations-defaults-empty-0
-  it 'TM2u, TM8a - Message.annotations defaults to empty',
-     deviation: 'Message has no annotations attribute (TM2u)' do
+  it 'TM2u, TM8a - Message.annotations defaults to empty' do
     msg = Ably::Models::Message.from_json(
       'serial' => 'msg-serial-1',
       'name' => 'test'
@@ -163,8 +159,7 @@ RSpec.describe 'UTS rest/unit/types/mutable_message_types' do
   end
 
   # UTS: rest/unit/TAN2/annotation-attributes-and-action-0
-  it 'TAN2 - Annotation type attributes and action encoding',
-     deviation: 'no Annotation type (TAN1)' do
+  it 'TAN2 - Annotation type attributes and action encoding' do
     ann = Ably::Models::Annotation.from_json(
       'id' => 'ann-id-1',
       'action' => 0,

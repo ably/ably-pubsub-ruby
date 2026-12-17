@@ -235,8 +235,7 @@ RSpec.describe 'UTS rest/unit/channel/update_delete_message' do
   end
 
   # UTS: rest/unit/RSL15a/serial-required-throws-error-0
-  it 'RSL15a - serial required, throws error if missing',
-     deviation: 'a missing serial raises InvalidRequest with no error code, where the spec requires 40003' do
+  it 'RSL15a - serial required, throws error if missing' do
     channel_name = "test-RSL15a-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(

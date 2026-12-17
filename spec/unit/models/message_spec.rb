@@ -718,8 +718,10 @@ describe Ably::Models::Message do
     let(:version_data) { { 'serial' => 'v1', 'timestamp' => 1234567890 } }
     let(:model) { subject.new({ version: version_data }) }
 
-    it 'returns the version attribute' do
-      expect(model.version).to eq(version_data)
+    it 'returns the version attribute as a MessageVersion' do
+      expect(model.version).to be_a(Ably::Models::MessageVersion)
+      expect(model.version.serial).to eq('v1')
+      expect(model.version.timestamp).to eq(Time.at(1234567890 / 1000.0))
     end
 
     context 'when not present' do

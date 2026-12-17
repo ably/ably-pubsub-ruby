@@ -15,9 +15,9 @@ wrong; one tagged `spec_error:` is derived from a specification that is itself w
 are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts ably-ruby's
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
-**Counts.** Unit tier: 530 examples (11 of them harness tests), 186 gated and 15 not
-applicable; all 186 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
-examples, 36 pending: 34 gated and 2 `skip` (the two `push_channels` tests).
+**Counts.** Unit tier: 530 examples (11 of them harness tests), 136 gated and 15 not
+applicable; all 136 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
+examples, 16 pending: 14 gated and 2 `skip` (the two `push_channels` tests).
 599 Test IDs in all.
 
 **Token auth and the server package.** Every client the `ably-pubsub-server` package builds
@@ -162,11 +162,12 @@ so the integration tests' JWTs carry the claim. See
 - **UTS says:** the id's base matches `[A-Za-z0-9_-]+`.
 - **features.md says:** RSL1k1 and RSAN1c4 require only "base64-encoding a sequence of at
   least 9 bytes", with no alphabet.
-- **SDK:** `SecureRandom.base64(9)`, the standard alphabet, so roughly a third of ids
-  contain `+` or `/` and fail at random.
+- **SDK:** message ids use `SecureRandom.base64(9)`, the standard alphabet, so roughly a
+  third of them contain `+` or `/` and fail at random. Annotation ids use
+  `SecureRandom.urlsafe_base64(9)`, which features.md equally allows.
 - **Tests:** `message-id-format-1` gated `spec_error:`; it pins `SecureRandom.random_bytes`
   to bytes whose standard encoding is `++++…` so the failure is deterministic under
-  `RUN_DEVIATIONS`. The RSAN1c4 test is already gated by the missing annotations API and
+  `RUN_DEVIATIONS`. The RSAN1c4 test passes ungated, since annotation ids are URL-safe, and
   carries a NOTE.
 
 ### Single-message publish body asserted to be an array (not gated)
@@ -293,55 +294,6 @@ unless noted.
   `integration/revoke_tokens_spec.rb` (NameError). In `RSA17g/revoke-token-prevents-use-0`
   and `RSA17c/mixed-success-failure-0` the realtime connection on a JWT carrying the
   client-type claim succeeds first (see UTS Spec Errors).
-- **Status:** open (unimplemented).
-
-#### Message read, versions, patch and annotation APIs
-
-- **Spec points:** RSL11, RSL14, RSL15 (patch), RSL15g, RSL15h, MPD3, TM5, TM2v, MPA2, MPD2,
-  MPD4, MPH2, MPU2, MPP2, TM9; RSL10, RSAN1–RSAN3, TM2u, TM8a, TAN1, TAN2.
-- **SDK:** `Ably::PubSub::Http::Channel` has `update_message`, `delete_message` and
-  `append_message` and none of the following. `Message::ACTION`
-  (`core/lib/ably/models/message.rb`) stops at `MESSAGE_APPEND` (5), so `ACTION[6]` raises
-  KeyError. Message has no `patches` or `annotations`, and there are no `MessagePatches`,
-  `MessagePatch*Operation`, `MessageAnnotations` or `Annotation` types, and no
-  `Message.apply_patch`.
-- **Tests, by feature:**
-  - `getMessage` → `Channel#get_message(serial)`: all 4 in `unit/channel/get_message_spec.rb`;
-    integration `RSL11/get-message-by-serial-0`, `RSL15/update-message-0` and
-    `RSL15/delete-message-1` (the update/delete tests check their result through
-    `getMessage`).
-  - `getMessageVersions` → `Channel#get_message_versions(serial, params)`: all 3 in
-    `unit/channel/message_versions_spec.rb`; integration `RSL14/get-message-versions-0`.
-  - `patchMessage` → `Channel#patch_message(message)` (integration:
-    `patch_message(Message(serial:, patches: Ably::Models::MessagePatches.new(data:, extras:)), operation)`),
-    with `MessagePatches` and its operations as Hashes on `Message#patches`: all 6 in
-    `unit/channel/patch_message_spec.rb`; all 4 in `unit/types/message_patch_types_spec.rb`
-    (`Message::ACTION.MessagePatch`, `Message#patches`, `Ably::Models::MessagePatches`);
-    all 18 in `unit/types/message_apply_patch_spec.rb`
-    (`Ably::Models::Message.apply_patch(message, patch)`); integration
-    `patch-message-3`, `patch-values-round-trip-0`, `patch-json-text-4`,
-    `patch-encrypted-channel-rejected-0`.
-  - Annotations → `Channel#annotations` (`Ably::PubSub::Http::Annotations`) with `publish`,
-    `delete` and `get`, annotations written as Hashes (RSAN1a2 allows that) or
-    `Ably::Models::Annotation.new(type:, name:)` and read back as `Ably::Models::Annotation`:
-    all 10 in `unit/channel/annotations_spec.rb`; `TM2u/annotations-defaults-empty-0` and
-    `TAN2/annotation-attributes-and-action-0` in `unit/types/mutable_message_types_spec.rb`;
-    integration `annotation-lifecycle-0`, `get-annotations-paginated-0`.
-- **Integration notes:** all in `integration/mutable_messages_spec.rb`, 10 per protocol
-  (json and msgpack). `update_message`, `delete_message` and `append_message` succeed
-  on both protocols, so those parts of the tests are sound. The tests fail at the
-  missing methods.
-- **Status:** open (unimplemented).
-
-#### `Message#version` is a raw Hash, and nil when absent
-
-- **Spec points:** TM2s, TM2s1, TM2s2.
-- **SDK:** `Message#version` returns the wire Hash as received, with no `MessageVersion`
-  type, and nil when the wire has no `version`. It should initialize one from `serial` and
-  `timestamp`.
-- **Tests:** `TM2s/version-populated-from-wire-0`, `TM2s1/version-defaults-from-message-0`
-  (`unit/types/mutable_message_types_spec.rb`): NameError on `Ably::Models::MessageVersion`,
-  then nil.
 - **Status:** open (unimplemented).
 
 #### `PushChannel` and `LocalDevice`: the library doesn't receive push
@@ -593,14 +545,6 @@ unless noted.
   with no status or code. The request is correctly not sent.
 - **Tests:** gated `deviation:` alongside its `spec_error:` (UTS Spec Errors).
   **Status:** open bug.
-
-#### No error code when update, delete or append is given no serial
-
-- **Spec point:** RSL15a. Test: `RSL15a/serial-required-throws-error-0` (`unit/channel/update_delete_message_spec.rb`).
-- **Spec says:** error code 40003.
-- **SDK:** `Channel#send_message_action` raises `Ably::Exceptions::InvalidRequest.new('Message serial is required…')`
-  with no code. The request is correctly not sent.
-- **Tests:** gated `deviation:`. **Status:** open bug.
 
 #### ChannelMetrics lacks objectPublishers and objectSubscribers
 
@@ -920,29 +864,26 @@ commands need the sandbox.
 9. Push admin `save` returns a `Faraday::Response`, not the saved object (RSH1b3, RSH1c3): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/push/push_device_registrations_spec.rb -e 'save issues PUT'`
 10. Batch publish and batch presence are not implemented (RSC22, RSC24): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/batch_publish_spec.rb -e 'Single BatchPublishSpec sends POST'`
 11. Token revocation is not implemented (RSA17): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/revoke_tokens_spec.rb -e 'revokeTokens sends POST request'`
-12. `getMessage`, `getMessageVersions`, `patchMessage` (with `MESSAGE_PATCH`, `MessagePatches`, `Message.apply_patch`) and annotations are not implemented (RSL11, RSL14, RSL15, TM9, RSAN1–3, TAN2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/get_message_spec.rb -e 'getMessage sends GET'`
-13. `create_token_request` ignores `default_token_params` (RSA9h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL from defaultTokenParams'`
-14. TokenParams go to the authUrl as `client_id` and TTL in seconds (RSA8c1a, RSA8c1b, RSA12b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId sent to authUrl'`
-15. A token error with no means of renewal re-raises 40142 instead of 40171 (RSA4a2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_renewal_spec.rb -e 'no renewal without authCallback'`
-16. `current_token_details` keeps a rejected token after a failed renewal (RSA16d): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_details_spec.rb -e 'null after token invalidation'`
-17. A failed decryption discards the decoding steps that succeeded (RSL6b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'still encrypted without a cipher'`
-18. An error response from `request()` loses its headers, so `errorMessage` isn't `X-Ably-Errormessage` (HP6, HP7, HP8): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'error message from header'`
-19. A CloudFront 4xx isn't retried against a fallback host (RSC15l4): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/fallback_spec.rb -e 'CloudFront errors trigger fallback'`
-20. Publish uses the legacy `/channels/<name>/publish` endpoint (RSL1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'publish with name and data'`
-21. `PaginatedResult#pagination_url` typo `pagination_header[id]` breaks `next`/`first` on absolute Link URLs (TG4, TG5, HP1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/paginated_result_spec.rb -e 'next() method'`
-22. An unsupported Content-Type on a 2xx raises with no 400/40013 (RSC8e2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/rest_client_spec.rb -e 'unsupported Content-Type handling'`
-23. TokenRequest `ttl` and `capability` raise when absent instead of returning nil (TE3, TE4, RSA5, RSA6): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL is null when not specified'`
-24. `Message#id` and `#timestamp` raise with no ProtocolMessage instead of returning nil (TM2a, TM2f): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/message_types_spec.rb -e 'Null/missing attributes'`
-25. No credentials raises a plain ArgumentError without 40106 (RSC1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_scheme_spec.rb -e 'Error when no auth method available'`
-26. An oversized publish raises with no 40009 code (RSL1i): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'message size limit'`
-27. Update, delete or append with no serial raises with no 40003 code (RSL15a): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/update_delete_message_spec.rb -e 'serial required'`
-28. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
-29. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
-30. `Message#version` is a raw Hash with no `MessageVersion` type, nil when absent (TM2s, TM2s1, TM2s2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/mutable_message_types_spec.rb -e 'Message.version populated from wire'`
-31. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
-32. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
-33. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
-34. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
+12. `create_token_request` ignores `default_token_params` (RSA9h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL from defaultTokenParams'`
+13. TokenParams go to the authUrl as `client_id` and TTL in seconds (RSA8c1a, RSA8c1b, RSA12b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId sent to authUrl'`
+14. A token error with no means of renewal re-raises 40142 instead of 40171 (RSA4a2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_renewal_spec.rb -e 'no renewal without authCallback'`
+15. `current_token_details` keeps a rejected token after a failed renewal (RSA16d): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_details_spec.rb -e 'null after token invalidation'`
+16. A failed decryption discards the decoding steps that succeeded (RSL6b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'still encrypted without a cipher'`
+17. An error response from `request()` loses its headers, so `errorMessage` isn't `X-Ably-Errormessage` (HP6, HP7, HP8): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'error message from header'`
+18. A CloudFront 4xx isn't retried against a fallback host (RSC15l4): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/fallback_spec.rb -e 'CloudFront errors trigger fallback'`
+19. Publish uses the legacy `/channels/<name>/publish` endpoint (RSL1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'publish with name and data'`
+20. `PaginatedResult#pagination_url` typo `pagination_header[id]` breaks `next`/`first` on absolute Link URLs (TG4, TG5, HP1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/paginated_result_spec.rb -e 'next() method'`
+21. An unsupported Content-Type on a 2xx raises with no 400/40013 (RSC8e2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/rest_client_spec.rb -e 'unsupported Content-Type handling'`
+22. TokenRequest `ttl` and `capability` raise when absent instead of returning nil (TE3, TE4, RSA5, RSA6): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL is null when not specified'`
+23. `Message#id` and `#timestamp` raise with no ProtocolMessage instead of returning nil (TM2a, TM2f): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/message_types_spec.rb -e 'Null/missing attributes'`
+24. No credentials raises a plain ArgumentError without 40106 (RSC1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_scheme_spec.rb -e 'Error when no auth method available'`
+25. An oversized publish raises with no 40009 code (RSL1i): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'message size limit'`
+26. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
+27. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
+28. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
+29. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
+30. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
+31. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
 
 Not listed, as deliberate: `authorize()` keeping the constructor key (RSA8e, RSA10j), and the
 missing `PushChannel`/`LocalDevice` (RSH7, RSH8).

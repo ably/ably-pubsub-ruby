@@ -5,17 +5,15 @@
 # Spec points: RSL15, RSL15a, RSL15b, RSL15b1, RSL15e, RSL15g, RSL15h, MPD3, MPD3a, MPD3b,
 # MPD3c, MPD3d, MPD3e
 #
-# ably-ruby implements neither RestChannel#patchMessage nor the MessagePatches types, so
-# every test here is translated against the API RSL15 describes, as Channel#patch_message,
-# and gated as a deviation. MessagePatches and its operations are written as Hashes, the
-# form in which an ably-ruby Message takes every other nested attribute.
+# RestChannel#patchMessage is Channel#patch_message. MessagePatches and its operations are
+# written as Hashes, the form in which an ably-ruby Message takes every other nested
+# attribute; Ably::Models::MessagePatches and its operation types are accepted too.
 
 require 'uts/uts_helper'
 
 RSpec.describe 'UTS rest/unit/channel/patch_message' do
   # UTS: rest/unit/RSL15b1/patch-sends-patch-action-0
-  it 'RSL15b, RSL15b1 - patchMessage sends PATCH with action MESSAGE_PATCH',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'RSL15b, RSL15b1 - patchMessage sends PATCH with action MESSAGE_PATCH' do
     channel_name = "test-RSL15-patch-#{random_id}"
     captured_requests = []
 
@@ -68,8 +66,7 @@ RSpec.describe 'UTS rest/unit/channel/patch_message' do
   end
 
   # UTS: rest/unit/RSL15g/patch-values-encoded-json-0
-  it 'RSL15g, MPD3 - patch operation values encoded with the JSON protocol',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'RSL15g, MPD3 - patch operation values encoded with the JSON protocol' do
     channel_name = "test-RSL15g-json-#{random_id}"
     captured_requests = []
 
@@ -128,8 +125,7 @@ RSpec.describe 'UTS rest/unit/channel/patch_message' do
   end
 
   # UTS: rest/unit/RSL15g/patch-values-encoded-msgpack-1
-  it 'RSL15g, MPD3 - patch operation values encoded with the MessagePack protocol',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'RSL15g, MPD3 - patch operation values encoded with the MessagePack protocol' do
     channel_name = "test-RSL15g-msgpack-#{random_id}"
     captured_requests = []
 
@@ -176,8 +172,7 @@ RSpec.describe 'UTS rest/unit/channel/patch_message' do
   end
 
   # UTS: rest/unit/MPD3b/patch-values-rejected-0
-  it 'MPD3b - patchMessage fails on binary with a path, or an unsupported encoding',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'MPD3b - patchMessage fails on binary with a path, or an unsupported encoding' do
     captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
@@ -207,8 +202,7 @@ RSpec.describe 'UTS rest/unit/channel/patch_message' do
   end
 
   # UTS: rest/unit/RSL15h/patch-encrypted-channel-rejected-0
-  it 'RSL15h - patchMessage fails on a channel with a cipher',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'RSL15h - patchMessage fails on a channel with a cipher' do
     captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
@@ -243,8 +237,7 @@ RSpec.describe 'UTS rest/unit/channel/patch_message' do
   end
 
   # UTS: rest/unit/RSL15a/patch-serial-required-0
-  it 'RSL15a - patchMessage requires a serial',
-     deviation: 'RestChannel#patchMessage (RSL15, RSL15g, MPD3) is not implemented' do
+  it 'RSL15a - patchMessage requires a serial' do
     captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
