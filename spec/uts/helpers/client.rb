@@ -13,12 +13,13 @@ module UTS
     # Options are the library's own, so snake_case: +use_binary_protocol+, +use_token_auth+,
     # +auth_callback+ and so on. The key defaults to {DEFAULT_KEY} unless some other
     # credential is given; pass +key: nil+ to construct a client with none. Logging is off
-    # unless the test passes +logger+ or +log_level+.
+    # unless the test passes +logger+ or +log_level+, or UTS_LOG_LEVEL is set.
     def rest_client(mock_http, **options)
       credentials = %i[key token token_details auth_callback auth_url]
       options = { key: DEFAULT_KEY }.merge(options) unless credentials.any? { |name| options.key?(name) }
-      # Quiet unless the test is about logging: the library logs retries at WARN.
-      options = { log_level: :none }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
+      # Quiet unless the test is about logging (the library logs retries at WARN), or a
+      # developer debugging it sets UTS_LOG_LEVEL.
+      options = { log_level: Realtime.log_level }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
       options = options.compact
       Ably::PubSub::Server.create_http_client(options.merge(http_adapter: mock_http.adapter))
     end

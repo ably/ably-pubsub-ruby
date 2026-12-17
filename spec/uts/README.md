@@ -46,8 +46,8 @@ bundle exec rspec spec/uts/realtime/integration         # needs network access
 bundle exec rspec spec/uts                              # everything
 ```
 
-To see a realtime client's log while debugging a unit test, set `UTS_LOG_LEVEL`
-(`debug`, `info`, ...). It is off by default.
+To see a client's log while debugging a test, set `UTS_LOG_LEVEL` (`debug`, `info`,
+...). It is off by default.
 
 Tests that record a deviation or a fault in a specification are skipped by default.
 To run them, set `RUN_DEVIATIONS`:

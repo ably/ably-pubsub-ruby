@@ -20,6 +20,12 @@ module UTS
     # Raised in an example that ran past {EXAMPLE_TIMEOUT}.
     class ExampleTimeout < StandardError; end
 
+    # The log level a test's clients get unless it passes one: UTS_LOG_LEVEL=debug shows
+    # their log, for debugging a test. Off by default.
+    def self.log_level
+      ENV.fetch('UTS_LOG_LEVEL', 'none').to_sym
+    end
+
     # The realtime tier runs once the threaded client provides the seam it needs to
     # process pending events. Until then its tests are pending, not failing.
     def self.client_available?
@@ -60,9 +66,7 @@ module UTS
     def realtime_client(mock_ws = nil, mock_http: nil, **options)
       credentials = %i[key token token_details auth_callback auth_url]
       options = { key: DEFAULT_KEY }.merge(options) unless credentials.any? { |name| options.key?(name) }
-      # UTS_LOG_LEVEL=debug shows the client's log, for debugging a test.
-      default_level = ENV.fetch('UTS_LOG_LEVEL', 'none').to_sym
-      options = { log_level: default_level }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
+      options = { log_level: Realtime.log_level }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
       # A unit test never reaches the network: without a mock, connection attempts wait
       # unanswered and HTTP connections are refused.
       mock_ws ||= UTS::MockWebSocket.new
@@ -81,7 +85,7 @@ module UTS
     # options. The client is closed when the test ends.
     def sandbox_realtime_client(key = nil, **options)
       options = { key: key }.merge(options) if key
-      options = { log_level: :none }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
+      options = { log_level: Realtime.log_level }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
       track_realtime_client(Ably::PubSub::Server.create_realtime_client({ endpoint: Sandbox.endpoint }.merge(options)))
     end
 
