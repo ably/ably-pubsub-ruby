@@ -15,8 +15,8 @@ wrong; one tagged `spec_error:` is derived from a specification that is itself w
 are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts ably-ruby's
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
-**Counts.** Unit tier: 530 examples (11 of them harness tests), 187 gated and 15 not
-applicable; all 187 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
+**Counts.** Unit tier: 530 examples (11 of them harness tests), 186 gated and 15 not
+applicable; all 186 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
 examples, 36 pending: 34 gated and 2 `skip` (the two `push_channels` tests).
 599 Test IDs in all.
 
@@ -744,15 +744,6 @@ unless noted.
   absent-attribute failure.
 - **Status:** open bug.
 
-#### `ErrorInfo#cause` isn't an ErrorInfo
-
-- **Spec point:** TI1. Test: `TI/errorinfo-nested-cause-1` (`unit/types/error_types_spec.rb`).
-- **SDK:** `ErrorInfo.new(hash)` with a nested `cause` Hash returns it from `#cause` as an
-  `IdiomaticRubyWrapper`, neither an ErrorInfo nor an exception. `ErrorInfo#cause`
-  (`core/lib/ably/models/error_info.rb`) returns `attributes[:cause]` unconverted, though
-  its doc says `@return [Ably::Models::ErrorInfo]`.
-- **Tests:** gated `deviation:`. **Status:** open bug.
-
 ### Push
 
 #### Push admin `save` returns the HTTP response, not the saved object
@@ -945,14 +936,13 @@ commands need the sandbox.
 25. No credentials raises a plain ArgumentError without 40106 (RSC1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_scheme_spec.rb -e 'Error when no auth method available'`
 26. An oversized publish raises with no 40009 code (RSL1i): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'message size limit'`
 27. Update, delete or append with no serial raises with no 40003 code (RSL15a): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/update_delete_message_spec.rb -e 'serial required'`
-28. `ErrorInfo#cause` returns the raw Hash, not an ErrorInfo (TI1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/error_types_spec.rb -e 'ErrorInfo with nested error'`
-29. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
-30. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
-31. `Message#version` is a raw Hash with no `MessageVersion` type, nil when absent (TM2s, TM2s1, TM2s2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/mutable_message_types_spec.rb -e 'Message.version populated from wire'`
-32. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
-33. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
-34. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
-35. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
+28. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
+29. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
+30. `Message#version` is a raw Hash with no `MessageVersion` type, nil when absent (TM2s, TM2s1, TM2s2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/mutable_message_types_spec.rb -e 'Message.version populated from wire'`
+31. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
+32. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
+33. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
+34. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
 
 Not listed, as deliberate: `authorize()` keeping the constructor key (RSA8e, RSA10j), and the
 missing `PushChannel`/`LocalDevice` (RSH7, RSH8).

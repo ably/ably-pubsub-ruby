@@ -66,8 +66,7 @@ RSpec.describe 'UTS rest/unit/types/error_types' do
   end
 
   # UTS: rest/unit/TI/errorinfo-nested-cause-1
-  it 'TI1 - ErrorInfo with nested error',
-     deviation: 'ErrorInfo#cause returns the raw cause Hash, not an ErrorInfo' do
+  it 'TI1 - ErrorInfo with nested error' do
     json_response = {
       'error' => {
         'code' => 50000,
