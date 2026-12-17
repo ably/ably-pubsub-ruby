@@ -124,40 +124,6 @@ describe Ably::Models::PaginatedResult do
         expect(next_page.items[0][:id]).to_not eql(page_1_first_id)
       end
     end
-
-    if defined?(Ably::PubSub::Realtime)
-      context 'with option async_blocking_operations: true', :event_machine do
-        subject do
-          paginated_result_class.new(http_response, full_url, paged_client, async_blocking_operations: true)
-        end
-
-        context '#next' do
-          it 'returns a SafeDeferrable that catches exceptions in callbacks and logs them' do
-            expect(subject.next).to be_a(Ably::Util::SafeDeferrable)
-            stop_reactor
-          end
-
-          it 'allows a success callback block to be added' do
-            subject.next do |paginated_result|
-              expect(paginated_result).to be_a(Ably::Models::PaginatedResult)
-              stop_reactor
-            end
-          end
-        end
-
-        context '#first' do
-          it 'calls the errback callback when first page headers are missing' do
-            subject.next do |paginated_result|
-              deferrable = subject.first
-              deferrable.errback do |error|
-                expect(error).to be_a(Ably::Exceptions::PageMissing)
-                stop_reactor
-              end
-            end
-          end
-        end
-      end
-    end
   end
 
   context 'with non paged http response' do

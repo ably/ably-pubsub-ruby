@@ -418,11 +418,7 @@ module Ably
             end
           end
 
-          paginated_options = {
-            async_blocking_operations: options.delete(:async_blocking_operations),
-          }
-
-          Ably::Models::HttpPaginatedResponse.new(response, path, self, paginated_options)
+          Ably::Models::HttpPaginatedResponse.new(response, path, self)
 
         rescue Exceptions::ResourceMissing, Exceptions::ForbiddenRequest, Exceptions::ResourceMissing => e
           response = Models::HttpPaginatedResponse::ErrorResponse.new(e.status, e.code, e.message)

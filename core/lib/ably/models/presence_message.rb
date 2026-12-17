@@ -107,7 +107,9 @@ module Ably::Models
     # @return [String]
     #
     def id
-      attributes.fetch(:id) { "#{protocol_message.id!}:#{protocol_message_index}" }
+      attributes.fetch(:id) do
+        "#{protocol_message.id}:#{protocol_message_index}" if assigned_to_protocol_message? && protocol_message.id
+      end
     end
 
     # The ID of the connection associated with the client that published the {Ably::Models::PresenceMessage}.
@@ -140,7 +142,7 @@ module Ably::Models
     def timestamp
       if attributes[:timestamp]
         as_time_from_epoch(attributes[:timestamp])
-      else
+      elsif assigned_to_protocol_message?
         protocol_message.timestamp
       end
     end
@@ -218,7 +220,7 @@ module Ably::Models
       self.class.new(attributes.to_hash.merge(
         id: new_attributes[:id] || id,
         connection_id: new_attributes[:connection_id] || connection_id,
-        timestamp: new_attributes[:timestamp] || as_since_epoch(timestamp)
+        timestamp: new_attributes[:timestamp] || (timestamp && as_since_epoch(timestamp))
       ).merge(new_attributes.to_hash))
     end
 

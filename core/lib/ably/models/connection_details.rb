@@ -37,7 +37,9 @@ module Ably::Models
     # @option attributes [String]    :server_id             unique identifier of the Ably server where the connection is established
     #
     def initialize(attributes = {})
-      @hash_object = IdiomaticRubyWrapper(attributes.clone)
+      # dup, not clone: a cloned wrapper shares its Hash with the ProtocolMessage's, which
+      # the conversion to seconds below would then change.
+      @hash_object = IdiomaticRubyWrapper(attributes.dup)
       [:connection_state_ttl, :max_idle_interval].each do |duration_field|
         if self.attributes[duration_field]
           self.attributes[duration_field] = (self.attributes[duration_field].to_f / 1000).round

@@ -9,11 +9,20 @@ section and a `## Candidate issues` list follow them.
 The REST tests are derived from ably/specification at `33505500` (main on 15 December
 2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026).
 
-**The realtime tier is written ahead of the threaded 3.0 client**, and its tests are pending
-until that client exists. 536 realtime Test IDs in all, every one derived. The realtime
+**The realtime tier runs against the threaded 3.0 client.** The tests were derived before the
+client existed and the client was then written to pass them, siding with the specification
+wherever it and 2.x differ. 536 realtime Test IDs in all, every one derived. The realtime
 entries below are UTS Spec Errors (each checked against features.md at `96c5bbfe`), harness
 and sandbox gaps, and not-applicable points. The only realtime Failing Test shares its cause
 with a REST one (RSC1b, under Auth); there are no realtime Adapted Tests.
+
+**Realtime counts.** Unit tier: 493 examples, 31 pending: 23 gated `spec_error:`, 1 gated
+`deviation:`, 5 `not_applicable:` and 2 harness `skip`s. Four of the `not_applicable:` tests
+(RTN20) would also reach a harness `skip` if they ran.
+Integration tier: 71 examples (the protocol-dependent ones run for both JSON and msgpack),
+16 pending: 4 gated `spec_error:`, 8 harness `skip`s (no real vcdiff decoder) and 4 that skip
+where the sandbox delivers a patch as an update. Every gated realtime test fails under
+`RUN_DEVIATIONS=1`; `not_applicable:` tests stay skipped.
 
 Test names below are UTS Test IDs (`rest/unit/...` or `rest/integration/...`, prefix
 dropped where the tier is clear), with the spec file under `spec/uts/rest/` that holds them.
@@ -284,8 +293,9 @@ no Test ID, so it isn't derived.
   attempt succeeds.
 - `unit/RTN25/error-reason-cleared-on-connect-4` (`unit/connection/error_reason_spec.rb`):
   no `fallbackHosts: []`, so after the refused first attempt RTN17f/RTN17j send the second
-  to a fallback host, which succeeds; the client is never DISCONNECTED. Its null
-  `errorReason` after reconnecting also goes beyond RTN25 (only RTN11d clears it).
+  to a fallback host, which succeeds; the client is never DISCONNECTED. (Its null
+  `errorReason` after reconnecting goes beyond RTN25, which names no point that clears it
+  but RTN11d. 3.0 clears it on a CONNECTED without an error anyway, as ably-js does.)
 - `unit/RTB1/suspended-channel-retry-delay-1` (`unit/connection/backoff_jitter_spec.rb`):
   triggers the reattach with a channel ERROR, which RTL14 makes FAILED; only DETACHED
   reattaches (RTL13a).

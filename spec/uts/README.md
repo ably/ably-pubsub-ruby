@@ -192,9 +192,8 @@ Integration tests run against the sandbox. Nothing there is served from a mock.
   client it builds.
 
 Three specifications, `presence`, `batch_presence` and `revoke_tokens`, need a realtime
-client. Their spec files drive the current EventMachine client on a background thread,
-using helpers private to each file. Those helpers go when the realtime client is
-replaced.
+client. They use `sandbox_realtime_client` (see [Helpers](#helpers)), whose calls block
+until they finish, so an `AWAIT` is a plain call.
 
 `uts/rest/integration/proxy` and `uts/realtime/integration/proxy` need
 [ably/uts-proxy](https://github.com/ably/uts-proxy). They aren't derived yet.
@@ -204,13 +203,11 @@ constants and leak between files. Use methods or locals instead.
 
 ## The realtime tier
 
-The realtime tests are written ahead of the client they test: the threaded 3.0 client
-set out in the
+The realtime tests run against the threaded 3.0 client set out in the
 [public API proposal](https://claude.ai/artifact/6G6p4sAxdqPW14h5z2mey6). Every call
 that waits on the network blocks and returns its result or raises; listeners run on the
-client's dispatch thread. Until the client provides `Client#wait_until_idle` (below),
-every test under `realtime/` is pending, so the suite stays green while the client is
-built. `realtime/unit/connection/auto_connect_spec.rb` is the reference translation.
+client's dispatch thread. `realtime/unit/connection/auto_connect_spec.rb` is the
+reference translation.
 
 Each realtime example fails if it runs for more than 20 seconds
 (`UTS::Realtime::EXAMPLE_TIMEOUT`), so a blocking call the client never completes fails

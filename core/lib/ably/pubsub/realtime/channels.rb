@@ -1,91 +1,163 @@
+require 'base64'
+
 module Ably
   module PubSub
     module Realtime
-      # Class that maintains a map of Channels ensuring Channels are reused
+      # The client's realtime channels (RTS).
       class Channels
-        include Ably::Modules::ChannelsCollection
+        include Enumerable
 
-        # @return [Ably::PubSub::Realtime::Channels]
-        #
+        # @api private
         def initialize(client)
-          super client, Ably::PubSub::Realtime::Channel
+          @client = client
+          @mutex = Mutex.new
+          @channels = {}
         end
 
-        # Return a {Ably::PubSub::Realtime::Channel} for the given name
-        #
-        # @param name [String] The name of the channel
-        # @param channel_options [Hash, Ably::Models::ChannelOptions] A hash of options or a {Ably::Models::ChannelOptions}
-        #
+        # Returns the channel called +name+, creating it if needed (RTS3a). Options given for
+        # an existing channel replace its options, unless they would need a reattach
+        # (RTS3c1): use {Channel#set_options} for those.
         # @return [Ably::PubSub::Realtime::Channel]
-        #
-        def get(*args)
-          super
-        end
-
-        # Return a {Ably::PubSub::Realtime::Channel} for the given name if it exists, else the block will be called.
-        # This method is intentionally similar to {http://ruby-doc.org/core-2.1.3/Hash.html#method-i-fetch Hash#fetch} providing a simple way to check if a channel exists or not without creating one
-        #
-        # @param name [String] The name of the channel
-        # @yield [options] (optional) if a missing_block is passed to this method and no channel exists matching the name, this block is called
-        # @yieldparam [String] name of the missing channel
-        #
-        # @return [Ably::PubSub::Realtime::Channel]
-        #
-        def fetch(*args)
-          super
-        end
-
-        # Releases the {Ably::PubSub::Realtime::Channel Realtime Channel} with the given name and all associated resources.
-        #
-        # Releasing a Realtime Channel is not typically necessary as a channel, once detached, consumes no resources other than
-        # the memory footprint of the {Ably::PubSub::Realtime::Channel Realtime Channel object}. Release channels to free up resources if required
-        #
-        # A realtime channel can only be released when it is in the +INITIALIZED+, +DETACHED+, or +FAILED+ state.
-        #
-        # @spec RTS4c, RTS4d, RTS4e
-        #
-        # @param channel [String] The name of the channel
-        #
-        # @raise [Ably::Exceptions::InvalidState] if the channel is not in the +INITIALIZED+, +DETACHED+, or +FAILED+ state
-        #
-        # @return [void]
-        #
-        def release(channel)
-          return unless @channels.has_key?(channel)
-
-          released_channel = get(channel)
-          unless released_channel.initialized? || released_channel.detached? || released_channel.failed?
-            raise Ably::Exceptions::InvalidState.new(
-              "Can only release a channel in a state where there is no possibility of further updates from the server being received " \
-                "(initialized, detached, or failed). The current state is #{released_channel.state.to_sym}",
-              400,
-              90011
-            )
+        def get(name, channel_options = nil, **keyword_options)
+          channel_options = merge_options(channel_options, keyword_options)
+          @mutex.synchronize do
+            channel = @channels[name]
+            if channel
+              channel.update_options_from_get(channel_options) if channel_options # RTS3c
+              channel
+            else
+              @channels[name] = Ably::PubSub::Realtime::Channel.new(@client, name, channel_options || {})
+            end
           end
+        end
+        alias [] get
 
-          @channels.delete(channel)
+        # A derived channel (RTS5): +[filter=<base64 JMESPath>]name+, with channel params
+        # appended (RTS5a2).
+        # @return [Ably::PubSub::Realtime::Channel]
+        def get_derived(name, derive_options, channel_options = nil, **keyword_options)
+          channel_options = merge_options(channel_options, keyword_options)
+          filter = derive_options.respond_to?(:filter) ? derive_options.filter : derive_options.to_h[:filter]
+          qualifier = "filter=#{Base64.urlsafe_encode64(filter.to_s)}"
+          params = channel_options && Ably::Models::ChannelOptions(channel_options).params
+          unless params.nil? || params.empty?
+            qualifier += "?#{params.map { |key, value| "#{key}=#{value}" }.join('&')}"
+          end
+          get("[#{qualifier}]#{name}", channel_options)
+        end
+
+        # True if a channel called +name+ exists (RTS2).
+        def exists?(name)
+          @mutex.synchronize { @channels.key?(name) }
+        end
+
+        # The names of the channels (RTS2).
+        # @return [Array<String>]
+        def names
+          @mutex.synchronize { @channels.keys }
+        end
+
+        def each(&block)
+          all.each(&block)
+        end
+
+        def length
+          @mutex.synchronize { @channels.length }
+        end
+        alias count length
+        alias size length
+
+        # Removes the channel called +name+ (RTS4). The channel must be INITIALIZED, DETACHED
+        # or FAILED (RTS4d); otherwise raises 90011 (RTS4e). A name with no channel is
+        # ignored (RTS4c).
+        def release(name)
+          @mutex.synchronize do
+            channel = @channels[name]
+            return nil unless channel
+
+            unless %i[initialized detached failed].include?(channel.raw_state)
+              raise Ably::Exceptions::InvalidState.new(
+                "Channel '#{name}' is #{channel.raw_state}: detach it before releasing it", 400, 90011
+              )
+            end
+
+            @channels.delete(name)
+          end
           nil
         end
 
-        # Sets channel serial to each channel from given serials hashmap
-        # @param [Hash] serials - map of channel name to respective channel serial
         # @api private
+        def all
+          @mutex.synchronize { @channels.values }
+        end
+
+        # ---- Called on the IO thread by the connection manager ---------------------------
+
+        # @api private
+        def handle_protocol_message(message)
+          channel = @mutex.synchronize { @channels[message.channel] }
+          if channel
+            channel.handle_protocol_message(message)
+          else
+            @client.logger.debug { "Channels: no channel #{message.channel.inspect} for a ProtocolMessage" }
+          end
+        end
+
+        # @api private: RTL3d.
+        def connection_connected(resumed)
+          all.each { |channel| channel.connection_connected(resumed) }
+        end
+
+        # @api private: RTL3c.
+        def connection_suspended(error)
+          all.each { |channel| channel.connection_suspended(error) }
+        end
+
+        # @api private: RTL3a.
+        def connection_failed(error)
+          all.each { |channel| channel.connection_failed(error) }
+        end
+
+        # @api private: RTL3b.
+        def connection_closed(error)
+          all.each { |channel| channel.connection_closed(error) }
+        end
+
+        # @api private: RTL13c.
+        def connection_not_connected
+          all.each(&:cancel_retry)
+        end
+
+        # @api private: RTN11d.
+        def reinitialize
+          all.each(&:reinitialize)
+        end
+
+        # @api private: RTN16j.
         def set_channel_serials(serials)
-          serials.each do |channel_name, channel_serial|
-            get(channel_name).properties.channel_serial = channel_serial
+          serials.to_h.each { |name, serial| get(name.to_s).properties.channel_serial = serial }
+        end
+
+        # @api private: RTN16g, the serials of every attached channel.
+        def channel_serials
+          all.each_with_object({}) do |channel, serials|
+            serials[channel.name] = channel.properties.channel_serial if channel.raw_state == :attached
           end
         end
 
-        # @return [Hash] serials - map of channel name to respective channel serial
         # @api private
-        def get_channel_serials
-          channel_serials = {}
-          self.each do |channel|
-            channel_serials[channel.name] = channel.properties.channel_serial if channel.state == :attached
-          end
-          channel_serials
+        def prepare_after_fork
+          all.each(&:prepare_after_fork)
         end
 
+        private
+
+        def merge_options(channel_options, keyword_options)
+          return channel_options if keyword_options.empty?
+
+          base = channel_options ? Ably::Models::ChannelOptions(channel_options).to_h : {}
+          base.merge(keyword_options)
+        end
       end
     end
   end

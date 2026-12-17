@@ -1,61 +1,26 @@
-require 'eventmachine'
-require 'websocket/driver'
-require 'em-http-request'
-
-# Support files that depend on EventMachine or Statesman, left out of ably.rb so that an
-# application using only the HTTP client does not load them.
-require 'ably/modules/async_wrapper'
-require 'ably/modules/event_machine_helpers'
-require 'ably/modules/safe_deferrable'
-require 'ably/modules/state_machine'
-require 'ably/modules/statesman_monkey_patch'
-require 'ably/util/safe_deferrable'
-
-require 'ably/modules/event_emitter'
-
+require 'ably/pubsub/realtime/runtime'
+require 'ably/pubsub/realtime/event_emitter'
+require 'ably/pubsub/realtime/backoff'
+require 'ably/pubsub/realtime/recovery_key_context'
+require 'ably/pubsub/realtime/websocket_transport'
 require 'ably/pubsub/realtime/auth'
+require 'ably/pubsub/realtime/connection'
+require 'ably/pubsub/realtime/connection_manager'
+require 'ably/pubsub/realtime/presence'
+require 'ably/pubsub/realtime/annotations'
 require 'ably/pubsub/realtime/channel'
 require 'ably/pubsub/realtime/channels'
 require 'ably/pubsub/realtime/client'
-require 'ably/pubsub/realtime/connection'
-require 'ably/pubsub/realtime/push'
-require 'ably/pubsub/realtime/presence'
-
-require 'ably/models/message_encoders/base'
-
-Dir.glob(File.expand_path("../models/*.rb", File.dirname(__FILE__))).each do |file|
-  require file
-end
-
-Dir.glob(File.expand_path("realtime/models/*.rb", File.dirname(__FILE__))).each do |file|
-  require file
-end
-
-require 'ably/models/message_encoders/base'
-
-# The models are shared with the HTTP client and are already loaded by the time the realtime
-# client is. The realtime client relies on them being deferrable (and on PaginatedResult
-# supporting async_blocking_operations), which needs EventMachine, so those modules are
-# mixed in here rather than in the model definitions.
-Ably::Models::Message.include Ably::Modules::SafeDeferrable
-Ably::Models::PresenceMessage.include Ably::Modules::SafeDeferrable
-Ably::Models::ProtocolMessage.include Ably::Modules::SafeDeferrable
-Ably::Models::PaginatedResult.include Ably::Modules::AsyncWrapper
-
-require 'ably/pubsub/realtime/client/incoming_message_dispatcher'
-require 'ably/pubsub/realtime/client/outgoing_message_dispatcher'
 
 module Ably
   module PubSub
     # Realtime is the namespace of the stateful realtime client and the models it returns.
     #
     # @example
-    #   client = Ably::PubSub::Server.create_realtime_client("xxxxx")
-    #   channel = client.channel("test")
-    #   channel.subscribe do |message|
-    #     message[:name] #=> "greeting"
-    #   end
-    #   channel.publish "greeting", "data"
+    #   client = Ably::PubSub::Server.create_realtime_client(key: 'app.key:secret')
+    #   channel = client.channels.get('test')
+    #   channel.subscribe { |message| puts message.name }
+    #   channel.publish('greeting', 'data')
     #
     module Realtime
       # Refuses construction. This was a convenience alias for the {Ably::PubSub::Realtime::Client}
@@ -70,6 +35,78 @@ module Ably
         raise Ably::Internal.direct_construction_error(
           'Ably::PubSub::Realtime.new', 'Ably::PubSub::Server.create_realtime_client(options)'
         )
+      end
+
+      # Process-level hooks for realtime clients: closing them when the process exits
+      # (+close_on_exit+) and restarting their threads in a forked child
+      # (+reconnect_after_fork+).
+      #
+      # @api private
+      module Lifecycle
+        EXIT_CLOSE_TIMEOUT = 2
+
+        @clients = ObjectSpace::WeakMap.new
+        @mutex = Mutex.new
+        @installed = false
+
+        class << self
+          def register(client)
+            @mutex.synchronize do
+              @clients[client] = true
+              install unless @installed
+            end
+          end
+
+          def clients
+            @mutex.synchronize { @clients.keys }
+          end
+
+          # Closes every live client created with +close_on_exit+, so the server sees a
+          # clean CLOSE rather than a dropped connection. Waits at most
+          # {EXIT_CLOSE_TIMEOUT} seconds of real time in all, whatever the client's clock.
+          def close_all
+            closers = clients.map do |client|
+              next unless client.options[:close_on_exit]
+              next if %i[closed failed initialized].include?(client.connection.state)
+
+              Thread.new do
+                client.close
+              rescue StandardError
+                nil
+              end
+            end.compact
+            deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + EXIT_CLOSE_TIMEOUT
+            closers.each do |closer|
+              closer.join([deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0].max)
+            end
+          end
+
+          # In a forked child the parent's threads are gone: restart each client's.
+          def after_fork_in_child
+            clients.each do |client|
+              next unless client.options[:reconnect_after_fork]
+
+              client.reset_after_fork
+            end
+          end
+
+          private
+
+          def install
+            @installed = true
+            at_exit { close_all }
+            Process.singleton_class.prepend(ForkHook) if Process.respond_to?(:_fork)
+          end
+        end
+
+        # Ruby 3.1+ calls Process._fork for every fork.
+        module ForkHook
+          def _fork
+            pid = super
+            Lifecycle.after_fork_in_child if pid.zero?
+            pid
+          end
+        end
       end
     end
   end

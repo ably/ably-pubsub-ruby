@@ -1,502 +1,588 @@
-module Ably::PubSub::Realtime
-  # Enables the presence set to be entered and subscribed to, and the historic presence set to be retrieved for a channel.
-  #
-  class Presence
-    include Ably::Modules::Conversions
-    include Ably::Modules::EventEmitter
-    include Ably::Modules::AsyncWrapper
-    include Ably::Modules::MessageEmitter
-    include Ably::Modules::SafeYield
-    extend Ably::Modules::Enum
+module Ably
+  module PubSub
+    module Realtime
+      # The presence of a realtime channel (RTP). +enter+, +update+ and +leave+ (and their
+      # +_client+ forms) block until the server acknowledges the message; +get+ blocks
+      # until the channel is attached and, by default, the presence sync is complete.
+      # Listeners run on the client's dispatch thread.
+      class Presence
+        include Ably::Modules::Conversions
 
-    STATE = ruby_enum('STATE',
-      :initialized,
-      :entering,
-      :entered,
-      :leaving,
-      :left
-    )
-    include Ably::Modules::StateEmitter
-    include Ably::Modules::UsesStateMachine
+        # Sentinel for an omitted +data+ argument to {#leave} (RTP10a).
+        NOT_GIVEN = Object.new.freeze
+        private_constant :NOT_GIVEN
 
-    # {Ably::PubSub::Realtime::Channel} this Presence object is associated with
-    # @return [Ably::PubSub::Realtime::Channel]
-    attr_reader :channel
+        # Compares presence messages for newness (RTP2b).
+        module Newness
+          module_function
 
-    # The client_id for the member present on this channel
-    # @return [String]
-    attr_reader :client_id
-
-    # The data for the member present on this channel
-    # @return [String]
-    attr_reader :data
-
-    # {MembersMap} containing an up to date list of members on this channel
-    # @return [MembersMap]
-    # @api private
-    attr_reader :members
-
-    # The Presence manager responsible for actions relating to state changes such as entering a channel
-    # @return [Ably::PubSub::Realtime::Presence::PresenceManager]
-    # @api private
-    attr_reader :manager
-
-    def initialize(channel)
-      @channel       = channel
-      @client_id     = client.client_id
-
-      @state_machine = PresenceStateMachine.new(self)
-      @state         = STATE(state_machine.current_state)
-      @members       = MembersMap.new(self)
-      @manager       = PresenceManager.new(self)
-    end
-
-    # Enter this client into this channel. This client will be added to the presence set
-    # and presence subscribers will see an enter message for this client.
-    #
-    # @param [String,Hash,nil]   data   optional data (eg a status message) for this member
-    #
-    # @yield [Ably::PubSub::Realtime::Presence] On success, will call the block with this {Ably::PubSub::Realtime::Presence} object
-    # @return [Ably::Util::SafeDeferrable] Deferrable that supports both success (callback) and failure (errback) callbacks
-    #
-    def enter(data = nil, &success_block)
-      deferrable = create_deferrable
-
-      ensure_supported_payload data
-      @data = data
-
-      return deferrable_succeed(deferrable, &success_block) if state == STATE.Entered
-
-      requirements_failed_deferrable = ensure_presence_publishable_on_connection_deferrable
-      return requirements_failed_deferrable if requirements_failed_deferrable
-
-      ensure_channel_attached(deferrable) do
-        if entering?
-          once_or_if(STATE.Entered, else: lambda { |args| deferrable_fail deferrable, *args }) do
-            deferrable_succeed deferrable, &success_block
+          # True if +message+ was not published by its connection: a server-synthesized
+          # LEAVE (RTP2b1).
+          def synthesized?(message)
+            id = message.attributes[:id] || safe_id(message)
+            connection_id = message.connection_id
+            !(id && connection_id && id.start_with?(connection_id))
           end
-        else
-          current_state = state
-          change_state STATE.Entering
-          send_protocol_message_and_transition_state_to(
-            Ably::Models::PresenceMessage::ACTION.Enter,
-            deferrable:   deferrable,
-            target_state: STATE.Entered,
-            data:         data,
-            client_id:    client_id,
-            failed_state: current_state, # return to current state if enter fails
-            &success_block
-          )
-        end
-      end
-    end
 
-    # Enters the presence set of the channel for a given clientId. Enables a single client to update presence on behalf
-    # of any number of clients using a single connection. The library must have been instantiated with an API key
-    # or a token bound to a wildcard clientId. An optional callback may be provided to notify of the success or failure of the operation.
-    #
-    # @spec RTP4, RTP14, RTP15
-    #
-    # @param [String]  client_id   id of the client
-    # @param [String,Hash,nil]   data   The payload associated with the presence member. A JSON object of arbitrary key-value pairs that may contain metadata, and/or ancillary payloads.
-    #
-    # @yield [Ably::PubSub::Realtime::Presence] On success, will call the block with this {Ably::PubSub::Realtime::Presence} object
-    # @return [Ably::Util::SafeDeferrable] Deferrable that supports both success (callback) and failure (errback) callbacks
-    #
-    def enter_client(client_id, data = nil, &success_block)
-      ensure_supported_client_id client_id
-      ensure_supported_payload data
+          # True if +existing+ is newer than +incoming+, so +incoming+ is discarded (RTP2a).
+          def existing_newer?(existing, incoming)
+            if synthesized?(existing) || synthesized?(incoming)
+              # RTP2b1, RTP2b1a: equal timestamps make the incoming message newer.
+              return timestamp_ms(existing) > timestamp_ms(incoming)
+            end
 
-      send_presence_action_for_client(Ably::Models::PresenceMessage::ACTION.Enter, client_id, data, &success_block)
-    end
+            existing_serial, existing_index = serial_and_index(existing)
+            incoming_serial, incoming_index = serial_and_index(incoming)
+            return existing_serial > incoming_serial if existing_serial != incoming_serial
 
-    # @api private
-    def enter_client_with_id(id, client_id, data = nil, &success_block)
-      ensure_supported_client_id client_id
-      ensure_supported_payload data
-
-      send_presence_action_for_client(Ably::Models::PresenceMessage::ACTION.Enter, client_id, data, id, &success_block)
-    end
-
-    # Leave this client from this channel. This client will be removed from the presence
-    # set and presence subscribers will see a leave message for this client.
-    #
-    # @param (see Presence#enter)
-    #
-    # @yield (see Presence#enter)
-    # @return (see Presence#enter)
-    #
-    def leave(data = nil, &success_block)
-      deferrable = create_deferrable
-
-      ensure_supported_payload data
-
-      @data = data
-
-      return deferrable_succeed(deferrable, &success_block) if state == STATE.Left
-
-      requirements_failed_deferrable = ensure_presence_publishable_on_connection_deferrable
-      return requirements_failed_deferrable if requirements_failed_deferrable
-
-      ensure_channel_attached(deferrable) do
-        if leaving?
-          once_or_if(STATE.Left, else: lambda { |error|deferrable_fail deferrable, *args }) do
-            deferrable_succeed deferrable, &success_block
+            existing_index > incoming_index # RTP2b2
           end
-        else
-          current_state = state
-          change_state STATE.Leaving
-          send_protocol_message_and_transition_state_to(
-            Ably::Models::PresenceMessage::ACTION.Leave,
-            deferrable:   deferrable,
-            target_state: STATE.Left,
-            data:         data,
-            client_id:    client_id,
-            failed_state: current_state, # return to current state if leave fails
-            &success_block
-          )
-        end
-      end
-    end
 
-    # Leaves the presence set of the channel for a given clientId. Enables a single client to update presence on behalf
-    # of any number of clients using a single connection. The library must have been instantiated with an API key
-    # or a token bound to a wildcard clientId. An optional callback may be provided to notify of the success or failure of the operation.
-    #
-    # @spec RTP15
-    #
-    # @param (see {Ably::PubSub::Realtime::Presence#enter_client})
-    #
-    # @yield (see {Ably::PubSub::Realtime::Presence#enter_client})
-    # @return (see {Ably::PubSub::Realtime::Presence#enter_client})
-    #
-    def leave_client(client_id, data = nil, &success_block)
-      ensure_supported_client_id client_id
-      ensure_supported_payload data
-
-      send_presence_action_for_client(Ably::Models::PresenceMessage::ACTION.Leave, client_id, data, &success_block)
-    end
-
-    # Updates the data payload for a presence member. If called before entering the presence set, this is treated as
-    # an {Ably::PubSub::Realtime::Presence::STATE.Entered} event. An optional callback may be provided to notify of the success or failure of the operation.
-    #
-    # @spec RTP9
-    #
-    # @param (see {Ably::PubSub::Realtime::Presence#enter})
-    #
-    # @yield (see {Ably::PubSub::Realtime::Presence#enter})
-    # @return (see {Ably::PubSub::Realtime::Presence#enter})
-    #
-    def update(data = nil, &success_block)
-      deferrable = create_deferrable
-
-      ensure_supported_payload data
-
-      @data = data
-
-      requirements_failed_deferrable = ensure_presence_publishable_on_connection_deferrable
-      return requirements_failed_deferrable if requirements_failed_deferrable
-
-      ensure_channel_attached(deferrable) do
-        send_protocol_message_and_transition_state_to(
-          Ably::Models::PresenceMessage::ACTION.Update,
-          deferrable:   deferrable,
-          target_state: STATE.Entered,
-          client_id:    client_id,
-          data:         data,
-          &success_block
-        )
-      end
-    end
-
-    # Updates the data payload for a presence member using a given clientId. Enables a single client to update presence
-    # on behalf of any number of clients using a single connection. The library must have been instantiated with an API
-    # key or a token bound to a wildcard clientId. An optional callback may be provided to notify of the success
-    # or failure of the operation.
-    #
-    # @spec RTP15
-    #
-    # @param (see Presence#enter_client)
-    #
-    # @yield (see Presence#enter_client)
-    # @return (see Presence#enter_client)
-    #
-    def update_client(client_id, data = nil, &success_block)
-      ensure_supported_client_id client_id
-      ensure_supported_payload data
-
-      send_presence_action_for_client(Ably::Models::PresenceMessage::ACTION.Update, client_id, data, &success_block)
-    end
-
-    # Retrieves the current members present on the channel and the metadata for each member, such as their
-    # {Ably::Models::ProtocolMessage::ACTION} and ID. Returns an array of {Ably::Models::PresenceMessage} objects.
-    #
-    # @spec RTP11, RTP11c1, RTP11c2, RTP11c3
-    #
-    # @param (see {Ably::PubSub::Realtime::Presence::MembersMap#get})
-    # @option options (see {Ably::PubSub::Realtime::Presence::MembersMap#get})
-    # @yield (see {Ably::PubSub::Realtime::Presence::MembersMap#get})
-    #
-    # @return (see {Ably::PubSub::Realtime::Presence::MembersMap#get})
-    #
-    def get(options = {}, &block)
-      deferrable = create_deferrable
-
-      # #RTP11d Don't return PresenceMap when wait for sync is true
-      #   if the map is stale
-      wait_for_sync = options.fetch(:wait_for_sync, true)
-      if wait_for_sync && channel.suspended?
-        EventMachine.next_tick do
-          deferrable.fail Ably::Exceptions::InvalidState.new(
-            'Presence state is out of sync as channel is SUSPENDED. Presence#get on a SUSPENDED channel is only supported with option wait_for_sync: false',
-            nil,
-            Ably::Exceptions::Codes::PRESENCE_STATE_IS_OUT_OF_SYNC
-          )
-        end
-        return deferrable
-      end
-
-      ensure_channel_attached(deferrable, allow_suspended: true) do
-        members.get(options).tap do |members_map_deferrable|
-          members_map_deferrable.callback do |members|
-            safe_yield(block, members) if block_given?
-            deferrable.succeed(members)
+          def serial_and_index(message)
+            parts = safe_id(message).to_s.split(':')
+            [parts[-2].to_i, parts[-1].to_i]
           end
-          members_map_deferrable.errback do |*args|
-            deferrable.fail(*args)
+
+          def timestamp_ms(message)
+            value = message.attributes[:timestamp]
+            return value.to_i if value.kind_of?(Numeric)
+
+            time = message.timestamp
+            time ? (time.to_f * 1000).round : 0
+          rescue StandardError
+            0
+          end
+
+          def safe_id(message)
+            message.id
+          rescue StandardError
+            nil
           end
         end
-      end
-    end
 
-    # Registers a listener that is called each time a {Ably::Models::PresenceMessage} is received on the channel,
-    # such as a new member entering the presence set. A callback may optionally be passed in to this call to be notified
-    # of success or failure of the channel {Ably::PubSub::Realtime::Channel#attach} operation.
-    #
-    # @spec RTP6a, RTP6b
-    #
-    # @param actions [Ably::Models::PresenceMessage::ACTION] Optional, the state change action to subscribe to. Defaults to all presence actions
-    # @yield [Ably::Models::PresenceMessage] For each presence state change event, the block is called
-    #
-    # @return [void]
-    #
-    def subscribe(*actions, &callback)
-      implicit_attach
-      super
-    end
+        # The members of a channel, keyed by memberKey (RTP2). A pure data structure: the
+        # caller emits what +put+, +remove+ and +end_sync+ return.
+        #
+        # @api private
+        class MembersMap
+          def initialize
+            clear
+          end
 
-    # Unsubscribe the matching block for presence events on the associated Channel.
-    # If a block is not provided, all subscriptions will be unsubscribed {Ably::Models::PresenceMessage} for the channel.
-    #
-    # @spec RTP7a, RTP7b, RTE5
-    #
-    # @param actions [Ably::Models::PresenceMessage::ACTION] Optional, the state change action to subscribe to. Defaults to all presence actions
-    #
-    # @return [void]
-    #
-    def unsubscribe(*actions, &callback)
-      super
-    end
+          # Applies an ENTER, UPDATE or PRESENT (RTP2d). Returns the message to emit, with
+          # its original action, or nil if it was stale (RTP2a).
+          def put(message)
+            key = message.member_key
+            existing = @members[key]
+            @residual&.delete(key) # RTP19: seen in the sync, even if stale
+            return nil if existing && Newness.existing_newer?(existing, message)
 
-    # Retrieves a {Ably::Models::PaginatedResult} object, containing an array of historical
-    # {Ably::Models::PresenceMessage} objects for the channel. If the channel is configured to persist messages,
-    # then presence messages can be retrieved from history for up to 72 hours in the past. If not, presence messages
-    # can only be retrieved from history for up to two minutes in the past.
-    #
-    # @spec RTP12c, RTP12a
-    #
-    # @param (see {Ably::PubSub::Http::Presence#history})
-    # @option options (see {Ably::PubSub::Http::Presence#history})
-    #
-    # @yield [Ably::Models::PaginatedResult<Ably::Models::PresenceMessage>] First {Ably::Models::PaginatedResult page} of {Ably::Models::PresenceMessage} objects accessible with {Ably::Models::PaginatedResult#items #items}.
-    #
-    # @return [Ably::Util::SafeDeferrable]
-    #
-    def history(options = {}, &callback)
-      async_wrap(callback) do
-        rest_presence.history(options.merge(async_blocking_operations: true))
-      end
-    end
+            @members[key] = stored(message, :present) # RTP2d2
+            message
+          end
 
-    # @!attribute [r] __incoming_msgbus__
-    # @return [Ably::Util::PubSub] Client library internal channel incoming protocol message bus
-    # @api private
-    def __incoming_msgbus__
-      @__incoming_msgbus__ ||= Ably::Util::PubSub.new(
-        coerce_into: lambda { |event| Ably::Models::ProtocolMessage::ACTION(event) }
-      )
-    end
+          # Applies a LEAVE (RTP2h). Returns the LEAVE to emit, or nil: for an unknown or
+          # stale member, or during a sync, when the member is kept as ABSENT (RTP2h2a).
+          def remove(message)
+            key = message.member_key
+            existing = @members[key]
+            return nil unless existing
 
-    # Used by {Ably::Modules::StateEmitter} to debug action changes
-    # @api private
-    def logger
-      client.logger
-    end
+            @residual&.delete(key)
+            return nil if Newness.existing_newer?(existing, message)
 
-    # Indicates whether the presence set synchronization between Ably and the clients on the channel has been completed.
-    # Set to true when the sync is complete.
-    #
-    # @spec RTP13
-    #
-    # return [Boolean]
-    #
-    def sync_complete?
-      members.sync_complete?
-    end
+            if @sync_in_progress
+              @members[key] = stored(message, :absent)
+              nil
+            else
+              @members.delete(key)
+              message
+            end
+          end
 
-    private
-    # @return [Ably::Models::PresenceMessage] presence message is returned allowing callbacks to be added
-    def send_presence_protocol_message(presence_action, client_id, data, id = nil)
-      presence_message = create_presence_message(presence_action, client_id, data, id)
-      unless presence_message.client_id
-        raise Ably::Exceptions::Standard.new('Unable to enter create presence message without a client_id', 400, Ably::Exceptions::Codes::UNABLE_TO_ENTER_PRESENCE_CHANNEL_NO_CLIENTID)
-      end
+          # The stored member, PRESENT or ABSENT, or nil.
+          def get(member_key)
+            @members[member_key]
+          end
 
-      protocol_message = {
-        action:  Ably::Models::ProtocolMessage::ACTION.Presence,
-        channel: channel.name,
-        presence: [presence_message]
-      }
+          # The PRESENT members.
+          def values
+            @members.values.select { |member| member.action == :present }
+          end
 
-      client.connection.send_protocol_message protocol_message
+          def clear
+            @members = {}
+            @sync_in_progress = false
+            @residual = nil
+          end
 
-      presence_message
-    end
+          # RTP19: members not seen by the end of the sync will leave. Starting a sync
+          # while one is in progress discards it (RTP18a).
+          def start_sync
+            @sync_in_progress = true
+            @residual = @members.keys
+          end
 
-    def create_presence_message(action, client_id, data, id = nil)
-      model = {
-        action:   Ably::Models::PresenceMessage.ACTION(action).to_i,
-        clientId: client_id,
-        data:     data,
-      }
-      model[:id] = id unless id.nil?
+          def sync_in_progress?
+            @sync_in_progress
+          end
 
-      Ably::Models::PresenceMessage.new(model, logger: logger).tap do |presence_message|
-        presence_message.encode(client.encoders, channel.options) do |encode_error, error_message|
-          client.logger.error error_message
-        end
-      end
-    end
+          # Ends the sync (RTP18b): drops ABSENT members (RTP2h2b) and removes the members
+          # the sync didn't mention (RTP19). Returns a synthesized LEAVE for each of the
+          # latter, to emit.
+          def end_sync
+            return [] unless @sync_in_progress
 
-    def ensure_presence_publishable_on_connection_deferrable
-      if !connection.can_publish_messages?
-        error = Ably::Exceptions::MessageQueueingDisabled.new("Presence event cannot be published as they cannot be queued when the connection is #{connection.state}")
-        Ably::Util::SafeDeferrable.new_and_fail_immediately(logger, error)
-      end
-    end
+            @members.delete_if { |_key, member| member.action == :absent }
+            leaves = (@residual || []).map { |key| @members.delete(key) }.compact.map { |member| synthesized_leave(member) }
+            @sync_in_progress = false
+            @residual = nil
+            leaves
+          end
 
-    def ensure_channel_attached(deferrable = nil, options = {})
-      if channel.attached?
-        yield
-      elsif options[:allow_suspended] && channel.suspended?
-        yield
-      else
-        attach_channel_then(deferrable) { yield }
-      end
-      deferrable
-    end
+          # Removes every member and returns a synthesized LEAVE for each (RTP19a).
+          def leave_all
+            leaves = values.map { |member| synthesized_leave(member) }
+            clear
+            leaves
+          end
 
-    def ensure_supported_client_id(check_client_id)
-      unless check_client_id
-        raise Ably::Exceptions::IncompatibleClientId.new('Unable to enter/update/leave presence channel without a client_id')
-      end
-      if check_client_id == '*'
-        raise Ably::Exceptions::IncompatibleClientId.new('Unable to enter/update/leave presence channel with the reserved wildcard client_id')
-      end
-      unless check_client_id.kind_of?(String)
-        raise Ably::Exceptions::IncompatibleClientId.new('Unable to enter/update/leave with a non String client_id value')
-      end
-      unless client.auth.can_assume_client_id?(check_client_id)
-        raise Ably::Exceptions::IncompatibleClientId.new("Cannot enter with provided client_id '#{check_client_id}' as it is incompatible with the current configured client_id '#{client.client_id}'")
-      end
-    end
+          private
 
-    def send_protocol_message_and_transition_state_to(action, options = {}, &success_block)
-      deferrable   = options.fetch(:deferrable) { raise ArgumentError, 'option :deferrable is required' }
-      client_id    = options.fetch(:client_id)  { raise ArgumentError, 'option :client_id is required' }
-      target_state = options.fetch(:target_state, nil)
-      failed_state = options.fetch(:failed_state, nil)
+          def stored(message, action)
+            message.shallow_clone(action: action)
+          end
 
-      send_presence_protocol_message(action, client_id, options[:data]).tap do |protocol_message|
-        protocol_message.callback do |message|
-          change_state target_state, message if target_state
-          deferrable_succeed deferrable, &success_block
+          # RTP19: the member's attributes, with action LEAVE, no id and the current time.
+          def synthesized_leave(member)
+            attributes = member.attributes.to_hash.merge(action: :leave, timestamp: (Time.now.to_f * 1000).round)
+            attributes.delete(:id)
+            Ably::Models::PresenceMessage.new(attributes)
+          end
         end
 
-        protocol_message.errback do |error|
-          change_state failed_state, error if failed_state
-          deferrable_fail deferrable, error
+        # This connection's own members, keyed by clientId (RTP17, RTP17h): those to
+        # re-enter after a non-resumed attach.
+        #
+        # @api private
+        class LocalMembersMap
+          def initialize
+            clear
+          end
+
+          # Applies an ENTER, UPDATE or PRESENT, with the RTP2a newness check.
+          def put(message)
+            existing = @members[message.client_id]
+            return false if existing && Newness.existing_newer?(existing, message)
+
+            @members[message.client_id] = message.shallow_clone(action: :present)
+            true
+          end
+
+          # Applies a LEAVE, unless it was synthesized (RTP17b). True if applied.
+          def remove(message)
+            return false if Newness.synthesized?(message)
+
+            !@members.delete(message.client_id).nil?
+          end
+
+          def get(client_id)
+            @members[client_id]
+          end
+
+          def values
+            @members.values
+          end
+
+          def clear
+            @members = {}
+          end
         end
-      end
-    end
 
-    def deferrable_succeed(deferrable, *args, &block)
-      safe_yield(block, self, *args) if block_given?
-      EventMachine.next_tick { deferrable.succeed self, *args } # allow callback to be added to the returned Deferrable before calling succeed
-      deferrable
-    end
+        # @api private
+        attr_reader :channel
 
-    def deferrable_fail(deferrable, *args, &block)
-      safe_yield(block, *args) if block_given?
-      EventMachine.next_tick { deferrable.fail(*args) } # allow errback to be added to the returned Deferrable
-      deferrable
-    end
+        # @api private: the RTP2 map, for tests that inject members (RTP19).
+        attr_reader :members
 
-    def send_presence_action_for_client(action, client_id, data, id = nil, &success_block)
-      requirements_failed_deferrable = ensure_presence_publishable_on_connection_deferrable
-      return requirements_failed_deferrable if requirements_failed_deferrable
-
-      deferrable = create_deferrable
-      ensure_channel_attached(deferrable) do
-        send_presence_protocol_message(action, client_id, data, id).tap do |protocol_message|
-          protocol_message.callback { |message| deferrable_succeed deferrable, &success_block }
-          protocol_message.errback  { |error| deferrable_fail deferrable, error }
+        # @api private
+        def initialize(channel)
+          @channel = channel
+          @members = MembersMap.new
+          @local_members = LocalMembersMap.new
+          @listeners = Ably::PubSub::Realtime::Channel::MessageEmitter.new(channel, key: ->(message) { message.action.to_sym.to_s })
+          @queue = []          # RTP16b: [protocol message, waiter], until ATTACHED
+          @sync_waiters = []
+          @sync_complete = false
+          @sync_sequence = nil
+          @own_data = {}
         end
-      end
-    end
 
-    def attach_channel_then(deferrable)
-      if channel.detached? || channel.failed?
-        deferrable.fail Ably::Exceptions::InvalidState.new("Operation is not allowed when channel is in #{channel.state}", 400, Ably::Exceptions::Codes::UNABLE_TO_ENTER_PRESENCE_CHANNEL_INVALID_CHANNEL_STATE)
-      else
-        channel.unsafe_once(:attached, :detached, :failed) do |channel_state_change|
-          if channel_state_change.current == :attached
-            yield
+        # True once the presence sync after the last attach completed (RTP13).
+        def sync_complete?
+          @sync_complete
+        end
+
+        # Enters this client (RTP8), blocking until the server acknowledges it.
+        # @return [void]
+        def enter(data = nil, extras: nil, timeout: nil)
+          send_presence(:enter, nil, data, extras, timeout)
+        end
+
+        # Updates this client's data (RTP9), entering it if needed.
+        # @return [void]
+        def update(data = nil, extras: nil, timeout: nil)
+          send_presence(:update, nil, data, extras, timeout)
+        end
+
+        # Leaves (RTP10). Without +data+, sends the data this client last entered or
+        # updated with (RTP10a).
+        # @return [void]
+        def leave(data = NOT_GIVEN, extras: nil, timeout: nil)
+          send_presence(:leave, nil, data, extras, timeout)
+        end
+
+        # Enters +client_id+ on this client's behalf (RTP14, RTP15).
+        # @return [void]
+        def enter_client(client_id, data = nil, extras: nil, timeout: nil)
+          send_presence(:enter, client_id, data, extras, timeout)
+        end
+
+        # @return [void]
+        def update_client(client_id, data = nil, extras: nil, timeout: nil)
+          send_presence(:update, client_id, data, extras, timeout)
+        end
+
+        # @return [void]
+        def leave_client(client_id, data = NOT_GIVEN, extras: nil, timeout: nil)
+          send_presence(:leave, client_id, data, extras, timeout)
+        end
+
+        # The members present (RTP11): attaches the channel if needed (RTP11e) and, unless
+        # +wait_for_sync+ is false, waits for the sync to complete (RTP11c1). Filters by
+        # +client_id+ and +connection_id+ (RTP11c2, RTP11c3).
+        # @return [Array<Ably::Models::PresenceMessage>]
+        def get(wait_for_sync: true, client_id: nil, connection_id: nil, timeout: nil)
+          if channel.raw_state == :suspended
+            if wait_for_sync
+              raise Ably::Exceptions::InvalidState.new(
+                "Presence state is out of sync as channel '#{channel.name}' is SUSPENDED", 400, 91005
+              ) # RTP11d
+            end
           else
-            deferrable.fail Ably::Exceptions::InvalidState.new("Operation failed as channel transitioned to #{channel_state_change.current}", 400, Ably::Exceptions::Codes::UNABLE_TO_ENTER_PRESENCE_CHANNEL_INVALID_CHANNEL_STATE)
+            ensure_active_channel(timeout) # RTP11e
+            check_presence_subscribe_mode # RTP11f
+          end
+
+          waiter = Runtime::Waiter.new(client)
+          client.io.post do
+            if wait_for_sync && channel.raw_state != :suspended
+              await_sync(waiter)
+            else
+              waiter.complete(@members.values)
+            end
+          end
+          members = waiter.wait(timeout, 'presence get')
+          members.select do |member|
+            (client_id.nil? || member.client_id == client_id) && (connection_id.nil? || member.connection_id == connection_id)
           end
         end
-        channel.attach
+
+        # Registers a listener for presence messages, optionally only those with one of
+        # +actions+ (RTP6), then attaches the channel unless +attach_on_subscribe+ is
+        # false (RTP6d). The listener stays registered if the attach fails.
+        # @return [Ably::Subscription]
+        def subscribe(*actions, timeout: nil, &block)
+          raise ArgumentError, 'a block is required' unless block
+
+          subscription = @listeners.add(actions.flatten.map { |action| action.to_sym.to_s }, block, nil)
+          channel.attach_implicitly(timeout) if channel.options.attach_on_subscribe
+          subscription
+        end
+
+        # Removes presence listeners (RTP7).
+        def unsubscribe(*actions, &block)
+          target = actions.last.kind_of?(Ably::Subscription) ? actions.pop : nil
+          @listeners.remove(actions.flatten.map { |action| action.to_sym.to_s }, target || block)
+          nil
+        end
+
+        # Presence history, from the REST API (RTP12).
+        # @return [Ably::Models::PaginatedResult<Ably::Models::PresenceMessage>]
+        def history(options = {})
+          channel.rest_channel.presence.history(options)
+        end
+
+        # ---- IO thread -----------------------------------------------------------------
+
+        # @api private: a PRESENCE ProtocolMessage (RTP2).
+        def handle_presence(protocol_message)
+          protocol_message.presence.each do |message|
+            decode(message)
+            apply(message)
+          end
+        end
+
+        # @api private: a SYNC ProtocolMessage (RTP18).
+        def handle_sync(protocol_message)
+          return unless %i[attached attaching].include?(channel.raw_state)
+
+          serial = protocol_message.attributes[:channel_serial]
+          sequence, cursor = serial ? serial.to_s.split(':', 2) : [nil, nil]
+          # RTP18a: a new sequence starts a sync, discarding any in flight.
+          if !@members.sync_in_progress? || (@sync_sequence && sequence != @sync_sequence)
+            @members.start_sync
+          end
+          @sync_sequence = sequence
+
+          protocol_message.presence.each do |message|
+            decode(message)
+            apply(message)
+          end
+
+          end_sync if serial.nil? || cursor.to_s.empty? # RTP18b, RTP18c
+        end
+
+        # @api private: the channel became ATTACHED, or had a non-resumed ATTACHED while
+        # attached.
+        def channel_attached(has_presence, _resumed)
+          if has_presence
+            # RTP1: a SYNC follows; it starts when the first SYNC message arrives (RTP18a).
+            @sync_complete = false
+          else
+            # RTP1, RTP19a
+            @members.end_sync if @members.sync_in_progress?
+            @members.leave_all.each { |leave| emit(leave) }
+            complete_sync
+          end
+          send_queued # RTP5b
+          reenter # RTP17i
+        end
+
+        # @api private: RTP5.
+        def channel_state_changed(state, reason)
+          case state
+          when :detached, :failed
+            fail_queued(state_error(state, reason)) # RTP5a
+            @members.clear
+            @local_members.clear
+            @sync_complete = false
+            fail_sync_waiters(state_error(state, reason))
+          when :suspended
+            fail_queued(state_error(state, reason)) # RTP5f
+            fail_sync_waiters(
+              Ably::Exceptions::InvalidState.new(
+                "Presence state is out of sync as channel '#{channel.name}' is SUSPENDED", 400, 91005
+              )
+            )
+          end
+        end
+
+        # @api private: on the IO thread.
+        def submit(protocol_message, waiter)
+          case channel.raw_state
+          when :attached
+            channel.submit_message(protocol_message, waiter) # RTP16a
+          when :initialized, :attaching
+            unless client.options[:queue_messages]
+              waiter.fail state_error(channel.raw_state, nil)
+              return
+            end
+            @queue << [protocol_message, waiter] # RTP16b
+            channel.request_attach(nil) if channel.raw_state == :initialized # RTP8d
+          else
+            waiter.fail state_error(channel.raw_state, channel.error_reason) # RTP8g, RTP16c
+          end
+        end
+
+        private
+
+        def client
+          channel.client
+        end
+
+        def send_presence(action, client_id, data, extras, timeout)
+          check_client_id!(client_id)
+          effective_client_id = client_id || client.auth.client_id
+          if data.equal?(NOT_GIVEN)
+            data = @own_data[effective_client_id]
+          elsif action != :leave
+            @own_data[effective_client_id] = data
+          end
+
+          attributes = { action: action, data: data }
+          attributes[:client_id] = client_id if client_id # RTP8c
+          attributes[:extras] = extras if extras
+          message = Ably::Models::PresenceMessage.new(attributes)
+          message.encode(client.encoders, channel.options) # RTP8e
+          protocol_message = { action: :presence, channel: channel.name_for_wire, presence: [message.as_json] }
+
+          waiter = Runtime::Waiter.new(client)
+          client.io.post { submit(protocol_message, waiter) }
+          waiter.wait(timeout, "presence #{action}")
+          nil
+        end
+
+        # RTP8j, RTP15f
+        def check_client_id!(client_id)
+          own = client.auth.client_id
+          if client_id.nil?
+            if own == '*' || (own.nil? && client.connection.manager.state == :connected)
+              raise Ably::Exceptions::IncompatibleClientId.new(
+                'Unable to enter presence channel without a client_id: use enter_client, or a client with a client_id', 400, 91000
+              )
+            end
+          elsif own && own != '*' && own != client_id
+            raise Ably::Exceptions::IncompatibleClientId.new(
+              "Unable to enter presence as client_id '#{client_id}': the client's client_id is '#{own}'", 400, 40012
+            )
+          end
+        end
+
+        # RTL33
+        def ensure_active_channel(timeout)
+          case channel.raw_state
+          when :attached, :suspended
+            nil
+          when :failed
+            raise Ably::Exceptions::InvalidState.new(
+              "Channel operation failed as channel '#{channel.name}' is FAILED", 400, 90001
+            )
+          else
+            channel.attach(timeout: timeout)
+          end
+        end
+
+        # RTP11f
+        def check_presence_subscribe_mode
+          return unless channel.raw_state == :attached
+
+          modes = channel.modes
+          return if modes.nil? || modes.empty? || modes.include?(:presence_subscribe)
+
+          message = "Channel '#{channel.name}' is attached without the presence_subscribe mode, so its members have not been delivered to this client"
+          if client.options[:strict_mode]
+            raise Ably::Exceptions::InvalidRequest.new(message, 400, 91008) # RTP11f1
+          end
+
+          client.logger.warn { message } # RTP11f2
+        end
+
+        def decode(message)
+          message.decode(client.encoders, channel.options)
+        rescue Ably::Exceptions::CipherError, Ably::Exceptions::EncoderError => e
+          client.logger.error { "Channel '#{channel.name}': could not decode presence message: #{e.message}" }
+        end
+
+        def apply(message)
+          apply_local(message)
+          emitted = case message.action.to_sym
+                    when :enter, :update, :present then @members.put(message)
+                    when :leave then @members.remove(message)
+                    end
+          emit(emitted) if emitted
+        end
+
+        # RTP17b
+        def apply_local(message)
+          return unless message.connection_id && message.connection_id == client.connection.id
+
+          case message.action.to_sym
+          when :enter, :update, :present then @local_members.put(message)
+          when :leave then @local_members.remove(message)
+          end
+        end
+
+        def emit(message)
+          @listeners.emit(message)
+        end
+
+        def end_sync
+          @members.end_sync.each { |leave| emit(leave) }
+          @sync_sequence = nil
+          complete_sync
+        end
+
+        def complete_sync
+          @sync_complete = true
+          waiters = @sync_waiters
+          @sync_waiters = []
+          waiters.each { |waiter| waiter.complete(@members.values) }
+        end
+
+        def await_sync(waiter)
+          if @sync_complete && !@members.sync_in_progress?
+            waiter.complete(@members.values)
+          else
+            @sync_waiters << waiter
+          end
+        end
+
+        def fail_sync_waiters(error)
+          waiters = @sync_waiters
+          @sync_waiters = []
+          waiters.each { |waiter| waiter.fail(error) }
+        end
+
+        def send_queued
+          queued = @queue
+          @queue = []
+          queued.each { |protocol_message, waiter| channel.submit_message(protocol_message, waiter) }
+        end
+
+        def fail_queued(error)
+          queued = @queue
+          @queue = []
+          queued.each { |_protocol_message, waiter| waiter.fail(error) }
+        end
+
+        # RTP17g: ENTER each of this connection's members again.
+        def reenter
+          @local_members.values.each do |member|
+            attributes = { action: :enter, client_id: member.client_id, data: member.data }
+            attributes[:encoding] = member.encoding if member.encoding
+            attributes[:extras] = member.extras if member.attributes[:extras]
+            attributes[:id] = member.id if member.connection_id == client.connection.id # RTP17g1
+            message = Ably::Models::PresenceMessage.new(attributes)
+            message.encode(client.encoders, channel.options)
+            protocol_message = { action: :presence, channel: channel.name_for_wire, presence: [message.as_json] }
+
+            waiter = Runtime::Waiter.new(client)
+            waiter.on_complete do |outcome, error|
+              next if outcome == :ok
+
+              reason = Ably::Models::ErrorInfo.new(
+                code: 91004,
+                status_code: 400,
+                message: "Unable to automatically re-enter presence channel for client_id '#{member.client_id}'",
+                cause: error_info(error)
+              )
+              client.logger.warn { reason.message }
+              client.io.post { channel.emit_update(reason, resumed: true) } # RTP17e
+            end
+            channel.submit_message(protocol_message, waiter)
+          end
+        end
+
+        def error_info(error)
+          return error if error.kind_of?(Ably::Models::ErrorInfo)
+          return nil unless error
+
+          Ably::Models::ErrorInfo.new(
+            code: error.respond_to?(:code) ? error.code : nil,
+            status_code: error.respond_to?(:status) ? error.status : nil,
+            message: error.message
+          )
+        end
+
+        def state_error(state, reason)
+          Ably::Exceptions::InvalidState.new(
+            "Unable to perform presence operation: channel '#{channel.name}' is #{state}#{reason ? " (#{reason.message})" : ''}",
+            400,
+            91001
+          )
+        end
       end
-    end
-
-    def implicit_attach
-      channel.attach if channel.initialized?
-    end
-
-    def client
-      channel.client
-    end
-
-    def connection
-      client.connection
-    end
-
-    def rest_presence
-      client.rest_client.channel(channel.name).presence
-    end
-
-    # Force subscriptions to match valid PresenceMessage actions
-    def message_emitter_subscriptions_coerce_message_key(name)
-      Ably::Models::PresenceMessage.ACTION(name)
-    end
-
-    def create_deferrable
-      Ably::Util::SafeDeferrable.new(logger)
     end
   end
 end
-
-require 'ably/pubsub/realtime/presence/presence_manager'
-require 'ably/pubsub/realtime/presence/members_map'
-require 'ably/pubsub/realtime/presence/presence_state_machine'

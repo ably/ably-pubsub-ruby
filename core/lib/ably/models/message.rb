@@ -116,7 +116,10 @@ module Ably::Models
     # @return [String]
     #
     def id
-      attributes.fetch(:id) { "#{protocol_message.id!}:#{protocol_message_index}" }
+      attributes.fetch(:id) do
+        # TM2a: from the ProtocolMessage's id, if it has one.
+        "#{protocol_message.id}:#{protocol_message_index}" if assigned_to_protocol_message? && protocol_message.id
+      end
     end
 
     # The connection ID of the publisher of this message.

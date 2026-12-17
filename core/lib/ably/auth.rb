@@ -101,6 +101,10 @@ module Ably
             logger.error { "Auth: Implicit authorization using the provided token failed: #{e}" }
           end
         end
+        unless token_renewable?
+          # RSA4a1
+          logger.info { 'Auth: the client has a token but no means to renew it (no key, auth_callback or auth_url); requests will fail with 40171 once it expires (see https://help.ably.io/error/40171)' }
+        end
       end
 
       @options.freeze
@@ -245,7 +249,8 @@ module Ably
             auth_callback.call(token_params)
           end
         rescue StandardError => err
-          raise Ably::Exceptions::AuthenticationFailed.new("auth_callback failed: #{err.message}", nil, nil, err, fallback_status: 500, fallback_code: Ably::Exceptions::Codes::CONNECTION_NOT_ESTABLISHED_NO_TRANSPORT_HANDLE)
+          # RSA4e: 40170/401, unless the callback raised an error with its own code
+          raise Ably::Exceptions::AuthenticationFailed.new("auth_callback failed: #{err.message}", nil, nil, err, fallback_status: 401, fallback_code: 40170)
         end
       elsif auth_url = auth_options.delete(:auth_url)
         begin
@@ -253,7 +258,7 @@ module Ably
             token_request_from_auth_url(auth_url, auth_options, token_params)
           end
         rescue StandardError => err
-          raise Ably::Exceptions::AuthenticationFailed.new("auth_url failed: #{err.message}", nil, nil, err, fallback_status: 500, fallback_code: Ably::Exceptions::Codes::CONNECTION_NOT_ESTABLISHED_NO_TRANSPORT_HANDLE)
+          raise Ably::Exceptions::AuthenticationFailed.new("auth_url failed: #{err.message}", nil, nil, err, fallback_status: 401, fallback_code: 40170) # RSA4e
         end
       else
         create_token_request(token_params, auth_options)

@@ -10,59 +10,6 @@ require 'base64'
 RSpec.describe 'UTS rest/integration/presence' do
   let(:fixture_channel) { 'persisted:presence_fixtures' }
 
-  # The specifications' Realtime client, used here only to generate presence history.
-  # The library's realtime client runs on EventMachine, so the reactor runs on a
-  # background thread for the test and each AWAIT waits for an operation's deferrable.
-  def realtime_client(**options)
-    require 'eventmachine'
-    unless EM.reactor_running?
-      @reactor_thread = Thread.new { EM.run }
-      Thread.pass until EM.reactor_running?
-    end
-    on_reactor do
-      Ably::PubSub::Server.create_realtime_client({ endpoint: UTS::Sandbox.endpoint, log_level: :none }.merge(options))
-    end
-  end
-
-  # Runs the block on the reactor and returns its value.
-  def on_reactor(timeout: 15, &block)
-    await_realtime('reactor', timeout: timeout) do
-      EM::DefaultDeferrable.new.tap { |deferrable| deferrable.succeed(block.call) }
-    end
-  end
-
-  # AWAIT for a realtime operation: runs the block on the reactor and waits, on the wall
-  # clock, for the deferrable it returns.
-  def await_realtime(description, timeout: 15)
-    queue = Queue.new
-    EM.schedule do
-      deferrable = yield
-      deferrable.callback { |*args| queue << [:ok, args.first] }
-      deferrable.errback { |error| queue << [:error, error] }
-    rescue StandardError => e
-      queue << [:error, e]
-    end
-    result = queue.pop(timeout: timeout)
-    raise "Timed out after #{timeout}s waiting for #{description}" unless result
-
-    status, value = result
-    if status == :error
-      raise value if value.is_a?(Exception)
-
-      detail = value.respond_to?(:reason) && value.reason ? value.reason : value
-      raise "#{description} failed: #{detail.respond_to?(:message) ? detail.message : detail.inspect}"
-    end
-
-    value
-  end
-
-  after do
-    if @reactor_thread
-      EM.stop if EM.reactor_running?
-      @reactor_thread.join(5)
-    end
-  end
-
   def presence_history_count_at_least(channel, count)
     poll_until("#{count} presence events in history", interval: 0.5, timeout: 10) do
       result = channel.presence.history
@@ -155,12 +102,12 @@ RSpec.describe 'UTS rest/integration/presence' do
       client = sandbox_rest_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
       channel_name = "presence-history-#{random_id}"
 
-      realtime = realtime_client(key: sandbox.key_str, client_id: 'test-client', use_binary_protocol: use_binary_protocol)
-      realtime_channel = on_reactor { realtime.channels.get(channel_name) }
-      await_realtime('enter') { realtime_channel.presence.enter('entered') }
-      await_realtime('update') { realtime_channel.presence.update('updated') }
-      await_realtime('leave') { realtime_channel.presence.leave('left') }
-      await_realtime('close') { realtime.close }
+      realtime = sandbox_realtime_client(sandbox.key_str, client_id: 'test-client', use_binary_protocol: use_binary_protocol)
+      realtime_channel = realtime.channels.get(channel_name)
+      realtime_channel.presence.enter('entered')
+      realtime_channel.presence.update('updated')
+      realtime_channel.presence.leave('left')
+      realtime.close
 
       rest_channel = client.channels.get(channel_name)
       history = presence_history_count_at_least(rest_channel, 3)
@@ -180,11 +127,11 @@ RSpec.describe 'UTS rest/integration/presence' do
 
       time_before = as_ms(Time.now)
 
-      realtime = realtime_client(key: sandbox.key_str, client_id: 'time-test-client', use_binary_protocol: use_binary_protocol)
-      realtime_channel = on_reactor { realtime.channels.get(channel_name) }
-      await_realtime('enter') { realtime_channel.presence.enter('test') }
-      await_realtime('leave') { realtime_channel.presence.leave }
-      await_realtime('close') { realtime.close }
+      realtime = sandbox_realtime_client(sandbox.key_str, client_id: 'time-test-client', use_binary_protocol: use_binary_protocol)
+      realtime_channel = realtime.channels.get(channel_name)
+      realtime_channel.presence.enter('test')
+      realtime_channel.presence.leave
+      realtime.close
 
       time_after = as_ms(Time.now)
 
@@ -201,12 +148,12 @@ RSpec.describe 'UTS rest/integration/presence' do
       client = sandbox_rest_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
       channel_name = "presence-direction-#{random_id}"
 
-      realtime = realtime_client(key: sandbox.key_str, client_id: 'direction-client', use_binary_protocol: use_binary_protocol)
-      realtime_channel = on_reactor { realtime.channels.get(channel_name) }
-      await_realtime('enter') { realtime_channel.presence.enter('first') }
-      await_realtime('update') { realtime_channel.presence.update('second') }
-      await_realtime('update') { realtime_channel.presence.update('third') }
-      await_realtime('close') { realtime.close }
+      realtime = sandbox_realtime_client(sandbox.key_str, client_id: 'direction-client', use_binary_protocol: use_binary_protocol)
+      realtime_channel = realtime.channels.get(channel_name)
+      realtime_channel.presence.enter('first')
+      realtime_channel.presence.update('second')
+      realtime_channel.presence.update('third')
+      realtime.close
 
       rest_channel = client.channels.get(channel_name)
       presence_history_count_at_least(rest_channel, 3)
@@ -224,12 +171,12 @@ RSpec.describe 'UTS rest/integration/presence' do
       client = sandbox_rest_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
       channel_name = "presence-limit-#{random_id}"
 
-      realtime = realtime_client(key: sandbox.key_str, client_id: 'limit-client', use_binary_protocol: use_binary_protocol)
-      realtime_channel = on_reactor { realtime.channels.get(channel_name) }
+      realtime = sandbox_realtime_client(sandbox.key_str, client_id: 'limit-client', use_binary_protocol: use_binary_protocol)
+      realtime_channel = realtime.channels.get(channel_name)
       (1..5).each do |i|
-        await_realtime('update') { realtime_channel.presence.update("update-#{i}") }
+        realtime_channel.presence.update("update-#{i}")
       end
-      await_realtime('close') { realtime.close }
+      realtime.close
 
       rest_channel = client.channels.get(channel_name)
       presence_history_count_at_least(rest_channel, 5)
@@ -289,11 +236,11 @@ RSpec.describe 'UTS rest/integration/presence' do
       client = sandbox_rest_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
       channel_name = "presence-decode-history-#{random_id}"
 
-      realtime = realtime_client(key: sandbox.key_str, client_id: 'decode-client', use_binary_protocol: use_binary_protocol)
+      realtime = sandbox_realtime_client(sandbox.key_str, client_id: 'decode-client', use_binary_protocol: use_binary_protocol)
       json_data = { 'key' => 'value', 'number' => 123 }
-      realtime_channel = on_reactor { realtime.channels.get(channel_name) }
-      await_realtime('enter') { realtime_channel.presence.enter(json_data) }
-      await_realtime('close') { realtime.close }
+      realtime_channel = realtime.channels.get(channel_name)
+      realtime_channel.presence.enter(json_data)
+      realtime.close
 
       rest_channel = client.channels.get(channel_name)
       history = presence_history_count_at_least(rest_channel, 1)

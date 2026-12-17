@@ -40,7 +40,7 @@ module Ably
           @push    = PushChannel.new(self)
         end
 
-        # Publishes a message to the channel. A callback may optionally be passed in to this call to be notified of success or failure of the operation.
+        # Publishes a message to the channel, and returns once Ably has accepted it.
         #
         # @spec RSL1
         #
@@ -221,8 +221,7 @@ module Ably
           raise ArgumentError, ":end must be equal to or after :start" if options[:start] && options[:end] && (options[:start] > options[:end])
 
           paginated_options = {
-            coerce_into: 'Ably::Models::Message',
-            async_blocking_operations: options.delete(:async_blocking_operations),
+            coerce_into: 'Ably::Models::Message'
           }
 
           response = client.get(url, options)

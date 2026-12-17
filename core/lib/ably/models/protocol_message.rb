@@ -28,6 +28,8 @@ module Ably::Models
   #   @return [Array<Message>] A {ProtocolMessage} with a `:message` action contains one or more messages belonging to the channel
   # @!attribute [r] presence
   #   @return [Array<PresenceMessage>] A {ProtocolMessage} with a `:presence` action contains one or more presence updates belonging to the channel
+  # @!attribute [r] annotations
+  #   @return [Array<Annotation>] A {ProtocolMessage} with an `:annotation` action contains one or more annotations belonging to the channel
   # @!attribute [r] flags
   #   @return [Integer] Flags indicating special ProtocolMessage states
   # @!attribute [r] attributes
@@ -41,7 +43,10 @@ module Ably::Models
     # Actions which are sent by the Ably Realtime API
     #
     # The values correspond to the ints which the API
-    # understands.
+    # understands. A ProtocolMessage with an action not listed here can be constructed, but
+    # its {#action} raises and it is {#invalid?}.
+    #
+    # @spec TR2
     ACTION = ruby_enum('ACTION',
       heartbeat:    0,
       ack:          1,
@@ -60,7 +65,13 @@ module Ably::Models
       presence:     14,
       message:      15,
       sync:         16,
-      auth:         17
+      auth:         17,
+      activate:     18,
+      object:       19,
+      object_sync:  20,
+      annotation:   21,
+      ping:         22,
+      pong:         23
     )
 
     ATTACH_FLAGS_MAPPING = {
@@ -69,12 +80,17 @@ module Ably::Models
       publish: 131072, # 2^17
       subscribe: 262144, # 2^18
       presence_subscribe: 524288, # 2^19
+      annotation_publish: 2097152, # 2^21
+      annotation_subscribe: 4194304, # 2^22
+      object_subscribe: 16777216, # 2^24
+      object_publish: 33554432, # 2^25
     }
 
-    # Indicates this protocol message action will generate an ACK response such as :message or :presence
+    # Indicates this protocol message action will generate an ACK response: :message, :presence,
+    # :annotation or :object (RTN7a)
     # @api private
     def self.ack_required?(for_action)
-      ACTION(for_action).match_any?(ACTION.Presence, ACTION.Message)
+      ACTION(for_action).match_any?(ACTION.Presence, ACTION.Message, ACTION.Annotation, ACTION.Object)
     end
 
     # {ProtocolMessage} initializer
@@ -90,7 +106,12 @@ module Ably::Models
       @hash_object     = IdiomaticRubyWrapper(@raw_hash_object.clone)
 
       raise ArgumentError, 'Invalid ProtocolMessage, action cannot be nil' if @hash_object[:action].nil?
-      @hash_object[:action] = ACTION(@hash_object[:action]).to_i unless @hash_object[:action].kind_of?(Integer)
+      # A numeric action is kept as it is, even one this library doesn't know (RTN9-style
+      # forwards compatibility): #action raises for it and #invalid? is true.
+      unless @hash_object[:action].kind_of?(Integer)
+        action = @hash_object[:action]
+        @hash_object[:action] = action.kind_of?(Numeric) ? action.to_i : ACTION(action).to_i
+      end
 
       @hash_object.freeze
     end
@@ -162,8 +183,22 @@ module Ably::Models
         end
     end
 
+    # The annotations of an ANNOTATION ProtocolMessage. Each is assigned to this ProtocolMessage,
+    # so its +id+, +connection_id+ and +timestamp+ default to this message's (TM2a, TM2c, TM2f).
+    #
+    # @spec RTAN1c, RTAN4b
+    #
+    # @return [Array<Annotation>]
+    #
+    def annotations
+      @annotations ||=
+        Array(attributes[:annotations]).map do |annotation|
+          Ably::Models.Annotation(annotation, protocol_message: self)
+        end
+    end
+
     def message_size
-      presence.map(&:size).sum + messages.map(&:size).sum
+      presence.map(&:size).sum + messages.map(&:size).sum + annotations.map(&:size).sum
     end
 
     def params
@@ -266,6 +301,7 @@ module Ably::Models
         hash_object['action']   = action.to_i
         hash_object['messages'] = messages.map(&:as_json) unless messages.empty?
         hash_object['presence'] = presence.map(&:as_json) unless presence.empty?
+        hash_object['annotations'] = annotations.map(&:as_json) unless annotations.empty?
       end.as_json
     end
 
@@ -273,7 +309,7 @@ module Ably::Models
       json_hash = as_json
 
       # Decode any binary data to before converting to a JSON string representation
-      %w(messages presence).each do |message_type|
+      %w(messages presence annotations).each do |message_type|
         if json_hash[message_type] && !json_hash[message_type].empty?
           json_hash[message_type].each do |message|
             decode_binary_data_before_to_json message

@@ -35,8 +35,7 @@ module Ably::PubSub::Http
         params = params.clone
 
         paginated_options = {
-          coerce_into: 'Ably::Models::PushChannelSubscription',
-          async_blocking_operations: params.delete(:async_blocking_operations),
+          coerce_into: 'Ably::Models::PushChannelSubscription'
         }
 
         response = client.get('/push/channelSubscriptions', IdiomaticRubyWrapper(params).as_json)
@@ -58,8 +57,7 @@ module Ably::PubSub::Http
         params = params.clone
 
         paginated_options = {
-          coerce_into: 'String',
-          async_blocking_operations: params.delete(:async_blocking_operations),
+          coerce_into: 'String'
         }
 
         response = client.get('/push/channels', IdiomaticRubyWrapper(params).as_json)
