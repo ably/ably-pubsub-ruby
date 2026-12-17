@@ -41,21 +41,20 @@ message to arrive.
 ```ruby
 require 'ably/pubsub/server'
 
-EventMachine.run do
-  ably_api_key = ENV.fetch('ABLY_API_KEY')
-  realtime = Ably::PubSub::Server.create_realtime_client(key: ably_api_key)
-  channel = realtime.channels.get('test-channel')
+ably_api_key = ENV.fetch('ABLY_API_KEY')
+realtime = Ably::PubSub::Server.create_realtime_client(key: ably_api_key)
+channel = realtime.channels.get('test-channel')
 
-  # Subscribing attaches the channel.
-  channel.subscribe('test-event') do |message|
-    puts "Received: #{message.data}"
-    realtime.close { EventMachine.stop }
-  end
+# Subscribing attaches the channel, and returns once it is attached. The block runs on
+# the client's dispatch thread.
+received = Queue.new
+channel.subscribe('test-event') { |message| received << message }
 
-  channel.attach do
-    channel.publish('test-event', 'hello world')
-  end
-end
+# Publishing returns once Ably has acknowledged the message.
+channel.publish('test-event', 'hello world')
+puts "Received: #{received.pop.data}"
+
+realtime.close
 ```
 
 To publish over HTTP without a realtime connection, create an HTTP client instead:
@@ -152,18 +151,23 @@ client = Ably::PubSub::Server.create_http_client(
 
 ## Platform notes
 
-### EventMachine
+### Threads
 
-- The realtime client runs on [EventMachine](https://github.com/eventmachine/eventmachine). Create
-  and use it inside `EventMachine.run`.
-- The HTTP client is synchronous. It does not need the EventMachine reactor.
-- The gem depends on EventMachine even if you use only the HTTP client.
+- Every client call that waits on Ably blocks the calling thread until it has finished, then
+  returns its result or raises. Each takes a `timeout:` in seconds.
+- The realtime client runs its connection on background threads named `ably-*`. Subscription and
+  state-change blocks run one at a time, in order, on the client's dispatch thread, so a slow block
+  delays the ones after it. A block may call the client, including a blocking call.
+- An open realtime client is closed when the process exits (`close_on_exit: false` turns this
+  off). In a forked child process, a client that was connected opens a new connection of its own
+  (`reconnect_after_fork: false` turns this off).
 
 ## Known limitations
 
 - [LiveObjects](https://ably.com/docs/liveobjects) is not supported.
 - [Token revocation](https://ably.com/docs/auth/revocation) is not supported.
-- [Delta compression](https://ably.com/docs/channels/options/deltas) is not supported.
+- [Delta compression](https://ably.com/docs/channels/options/deltas) needs a vcdiff decoder: pass
+  an object whose `decode(delta, base)` returns the decoded bytes as `plugins: { vcdiff: decoder }`.
 - A Ruby client cannot be a [push notification](https://ably.com/docs/push) target. The push
   admin API is supported.
 

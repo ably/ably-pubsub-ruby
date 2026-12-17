@@ -25,7 +25,7 @@ require 'ably/pubsub/server'
 http_client = Ably::PubSub::Server.create_http_client('your-api-key')
 http_client.channels.get('example').publish('event', 'payload')
 
-# Stateful realtime client: a persistent, live connection (EventMachine-based)
+# Stateful realtime client: a persistent, live connection on background threads
 realtime_client = Ably::PubSub::Server.create_realtime_client('your-api-key')
 ```
 
