@@ -10,9 +10,9 @@ or changing tests here, and `uts/docs/integration-testing.md` for the integratio
 Record anything that departs from a specification in [deviations.md](deviations.md).
 
 The REST tests are derived from ably/specification at `33505500`, except the proxy tests
-(`96c5bbfe`). To re-derive, diff `uts/rest` from that commit to the new one, update the
-affected tests, and record the new commit here and at the top of
-[deviations.md](deviations.md).
+(`96c5bbfe`) and the three RSC18 tests in `rest_client_spec.rb` (`7e368041`). To
+re-derive, diff `uts/rest` from that commit to the new one, update the affected tests, and
+record the new commit here and at the top of [deviations.md](deviations.md).
 
 The derived tests don't depend on `spec/spec_helper.rb`. They load
 [uts_helper.rb](uts_helper.rb) instead, which brings in neither WebMock nor the legacy

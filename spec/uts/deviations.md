@@ -8,7 +8,9 @@ section and a `## Candidate issues` list follow them.
 
 The REST tests are derived from ably/specification at `33505500` (main on 15 December
 2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026). The proxy tests of
-both tiers (`*/integration/proxy`) are derived at `96c5bbfe` too.
+both tiers (`*/integration/proxy`) are derived at `96c5bbfe` too, and the three RSC18 tests
+in `rest/unit/rest_client.md` at `7e368041` (main on 17 December 2026), which fixed them
+(ably/specification#619).
 
 **The realtime tier runs against the threaded 3.0 client.** The tests were derived before the
 client existed and the client was then written to pass them, siding with the specification
@@ -33,10 +35,10 @@ wrong; one tagged `spec_error:` is derived from a specification that is itself w
 are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts ably-ruby's
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
-**Counts.** Unit tier: 530 examples (11 of them harness tests), 136 gated and 15 not
-applicable; all 136 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 130
+**Counts.** Unit tier: 531 examples (11 of them harness tests), 135 gated and 15 not
+applicable; all 135 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 130
 examples, 8 of them proxy tests, 17 pending: 15 gated and 2 `skip` (the two `push_channels`
-tests). 607 Test IDs in all, 8 of them proxy tests.
+tests). 608 Test IDs in all, 8 of them proxy tests.
 
 **Token auth and the server package.** Every client the `ably-pubsub-server` package builds
 declares the server side, and Ably refuses a declared server on any token that isn't a JWT
@@ -267,25 +269,6 @@ ably/specification#625.
   (`ably-pubsub-python`). The pattern should be `ably-[a-z-]+/...`, or check for any
   `name/semver` entry.
 - **Tests:** gated `spec_error:`.
-
-### RSC18 tests the Basic Auth refusal through `time()`, which never uses Basic Auth
-
-- **Raised as:** ably/specification#614.
-- **Spec points:** RSC18, RSA1, RSC16. Test: `RSC18/basic-auth-over-http-rejected-1`
-  (`unit/rest_client_spec.rb`).
-- **UTS says:** a key client with `tls: false` calling `time()` gets an error mentioning
-  "insecure" or "TLS", with no request sent.
-- **features.md says:** RSA1 and RSC18: using Basic Auth over HTTP results in an error.
-  Neither requires the constructor to fail. `time()` needs no auth (RSC16, and `time.md`'s
-  own `no-auth-required-2`), so nothing obliges an error. The test should call an
-  authenticated endpoint, such as `channels.get("x").history()`.
-- **SDK:** sends `/time` over HTTP with no `Authorization` header, so the key never goes
-  out, and raises `InsecureRequest` ("Cannot use Basic Auth over non-TLS connections",
-  `Auth#ensure_api_key_sent_over_secure_connection`, auth.rb:599) on the first request
-  that authenticates.
-- **Tests:** gated `spec_error:`. The section's id-less "Additional Test" (token auth over
-  HTTP allowed) sits in the same `it` after the failing assertion, so while the gate is on
-  it doesn't run either.
 
 ### Spec points mislabelled in two type specs (not gated)
 
