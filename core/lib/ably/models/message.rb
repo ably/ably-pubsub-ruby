@@ -51,10 +51,10 @@ module Ably::Models
     # @param  attributes [Hash]             object with the underlying message detail key value attributes
     # @param  [Hash]      options           an options Hash for this initializer
     # @option options     [ProtocolMessage] :protocol_message  An optional protocol message to assocate the presence message with
-    # @option options     [Logger]          :logger            An optional Logger to be used by {Ably::Modules::SafeDeferrable} if an exception is caught in a callback
+    # @option options     [Logger]          :logger            An optional Logger
     #
     def initialize(attributes, options = {})
-      @logger           = options[:logger] # Logger expected for SafeDeferrable
+      @logger           = options[:logger]
       @protocol_message = options[:protocol_message]
       @raw_hash_object  = attributes
 

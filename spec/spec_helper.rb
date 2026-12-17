@@ -21,13 +21,12 @@ end
 require 'webmock/rspec'
 
 require 'ably'
-# The realtime client is autoloaded on first use; load it up front so the suite, and
-# configuration that checks for EventMachine below, see the whole library.
+# The realtime client is autoloaded on first use; load it up front so the suite sees the
+# whole library.
 require 'ably/pubsub/realtime'
 
 require 'support/api_helper'
 require 'support/debug_failure_helper'
-require 'support/event_emitter_helper'
 require 'support/private_api_formatter'
 require 'support/protocol_helper'
 require 'support/random_helper'
@@ -36,6 +35,4 @@ require 'support/test_logger_helper'
 
 require 'rspec_config'
 
-# EM Helper must be loaded after rspec_config to ensure around block occurs before RSpec retry
-require 'support/event_machine_helper'
 require 'support/http_testapp_before_retry'

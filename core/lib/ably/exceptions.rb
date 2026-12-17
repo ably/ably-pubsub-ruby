@@ -116,7 +116,7 @@ module Ably
 
     class AuthenticationFailed < ConnectionError; end
 
-    # Invalid State Change error on a {https://github.com/gocardless/statesman Statesman State Machine}
+    # An invalid state change was requested
     class InvalidStateChange < BaseAblyException; end
 
     class InvalidState < BaseAblyException; end

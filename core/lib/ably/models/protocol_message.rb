@@ -97,10 +97,10 @@ module Ably::Models
     #
     # @param  hash_object [Hash]            object with the underlying protocol message data
     # @param  [Hash]      options           an options Hash for this initializer
-    # @option options     [Logger]          :logger            An optional Logger to be used by {Ably::Modules::SafeDeferrable} if an exception is caught in a callback
+    # @option options     [Logger]          :logger            An optional Logger
     #
     def initialize(hash_object, options = {})
-      @logger = options[:logger] # Logger expected for SafeDeferrable
+      @logger = options[:logger]
 
       @raw_hash_object = hash_object
       @hash_object     = IdiomaticRubyWrapper(@raw_hash_object.clone)

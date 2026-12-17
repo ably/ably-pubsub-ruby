@@ -14,8 +14,8 @@ The tests are derived from ably/specification at `33505500`. To re-derive, diff
 new commit here and at the top of [deviations.md](deviations.md).
 
 The derived tests don't depend on `spec/spec_helper.rb`. They load
-[uts_helper.rb](uts_helper.rb) instead, which brings in none of EventMachine, WebMock
-or the legacy support files.
+[uts_helper.rb](uts_helper.rb) instead, which brings in neither WebMock nor the legacy
+support files.
 
 ## Layout
 
