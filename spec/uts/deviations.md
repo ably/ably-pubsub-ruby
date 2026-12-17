@@ -6,7 +6,14 @@ tests. The four headings are the ones `uts/docs/writing-derived-tests.md` asks f
 They appear in that order, even when a section has no entries. A `## Not applicable`
 section and a `## Candidate issues` list follow them.
 
-The tests are derived from ably/specification at `33505500` (main on 15 December 2026).
+The REST tests are derived from ably/specification at `33505500` (main on 15 December
+2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026).
+
+**The realtime tier is written ahead of the threaded 3.0 client**, and its tests are pending
+until that client exists. 536 realtime Test IDs in all, every one derived. The realtime
+entries below are UTS Spec Errors (each checked against features.md at `96c5bbfe`), harness
+and sandbox gaps, and not-applicable points. The only realtime Failing Test shares its cause
+with a REST one (RSC1b, under Auth); there are no realtime Adapted Tests.
 
 Test names below are UTS Test IDs (`rest/unit/...` or `rest/integration/...`, prefix
 dropped where the tier is clear), with the spec file under `spec/uts/rest/` that holds them.
@@ -249,6 +256,169 @@ no Test ID, so it isn't derived.
 - **features.md says:** TG4: "If there are no further pages, then `null` is returned".
 - **Tests:** derived as written. ably-ruby's `next` returns nil there, so it passes either way.
 
+### Realtime: the client is asserted DISCONNECTED while the mock lets it reconnect
+
+- **Spec points:** RTN15a, RTN15h3, RTL3d.
+- **UTS says:** after `simulate_disconnect()` (or a closed transport), with a mock that
+  still accepts connections, the client is DISCONNECTED and nothing else happens: no
+  channel state change, no DETACH sent, no reattach, no attempt reaching a swapped handler.
+- **features.md says:** RTN15a/RTN15h3 reconnect at once after a CONNECTED transport
+  closes, and on CONNECTED RTL3d reattaches ATTACHED and SUSPENDED channels. The assertion
+  can only hold if it reads state before that reconnect, which no test can arrange.
+- **Tests:** `unit/RTL3e/disconnected-attached-noop-0` (`unit/channels/channel_connection_state_spec.rb`),
+  `unit/RTL5l/detach-attached-when-disconnected-1` (`unit/channels/channel_detach_spec.rb`),
+  `unit/RTL13c/retry-cancelled-disconnected-0` (`unit/channels/channel_server_initiated_detach_spec.rb`),
+  `unit/RTN17i/prefer-primary-domain-0` (`unit/connection/fallback_hosts_spec.rb`). Gated `spec_error:`.
+  `unit/RTL6c2/queued-when-disconnected-1` has the same cause but is a harness `skip` (below).
+- **Raised as:** ably/specification#579
+  (RTL3e-0, RTL5l-1, RTL13c-0) and ably/specification#574
+  (RTN17i-0).
+
+### Realtime: the setup can never reach the state the test waits for
+
+- `unit/RTN14f/suspended-retries-indefinitely-0` (`unit/connection/connection_open_failures_spec.rb`):
+  awaits SUSPENDED but never advances past the 120 s connectionStateTtl (RTN14e), and the
+  third attempt succeeds.
+- `unit/RTN16g3/recovery-key-null-inactive-0` (`unit/connection/connection_recovery_spec.rb`):
+  the second mock's handler tests a counter only the first mock increments, so every
+  attempt succeeds.
+- `unit/RTN25/error-reason-cleared-on-connect-4` (`unit/connection/error_reason_spec.rb`):
+  no `fallbackHosts: []`, so after the refused first attempt RTN17f/RTN17j send the second
+  to a fallback host, which succeeds; the client is never DISCONNECTED. Its null
+  `errorReason` after reconnecting also goes beyond RTN25 (only RTN11d clears it).
+- `unit/RTB1/suspended-channel-retry-delay-1` (`unit/connection/backoff_jitter_spec.rb`):
+  triggers the reattach with a channel ERROR, which RTL14 makes FAILED; only DETACHED
+  reattaches (RTL13a).
+- `unit/RTP16c/presence-errors-other-states-0` (`unit/presence/realtime_presence_enter_spec.rb`):
+  answers ATTACH with DETACHED while ATTACHING and asserts DETACHED; RTL13b says SUSPENDED.
+- `unit/RTN14c/connection-timeout-0` and `unit/RTN14d/retry-recoverable-failure-0`
+  (`unit/connection/connection_open_failures_spec.rb`): default options, so the timed-out or
+  refused attempt goes straight on to a fallback host (RTN17f, RTN17j) and the client is
+  never left DISCONNECTED as the tests expect. They need `fallbackHosts: []`, as
+  ably/specification#573 proposes for RTN20b.
+- `unit/RTB1/disconnected-retry-delay-0` (`unit/connection/backoff_jitter_spec.rb`):
+  starts the cycle by dropping a CONNECTED transport, which reconnects at once (RTN15a, and
+  `connection_failures`' `RTN15a/unexpected-transport-disconnect-0` waits for that
+  DISCONNECTED) with no RTB1 delay, yet takes that DISCONNECTED as retry 1 and asserts its
+  `retryIn` is 0.8–1.0 × `disconnectedRetryTimeout`.
+- All gated `spec_error:`.
+- **Raised as:** ably/specification#570 (RTN14f-0),
+  ably/specification#621 (RTN16g3-0, RTN25-4,
+  RTB1-1), ably/specification#592 (RTP16c-0).
+  Not yet raised: RTN14c-0 and RTN14d-0 (candidate: extend
+  ably/specification#573) and RTB1-0.
+
+### Realtime: token renewal asserted for clients on basic auth
+
+- **Spec points:** RSA4, RSA4a2, RTN14b, RTN15h.
+- **UTS says:** a client built with only `key` counts `token_request_count == 2` ("initial +
+  renewal") after a token error, or, in `RTN15h1`, ends with `errorReason.code == 40142`.
+- **features.md says:** under RSA4 a key-only client uses basic auth and requests no initial
+  token. RSA4a2: a client with no means to renew fails with 40171.
+- **Tests:** `unit/RTN15h1/token-error-no-renew-0`, `unit/RTN15h2/token-error-renew-success-0`,
+  `unit/RTN15c5/token-error-during-resume-0` (`unit/connection/connection_failures_spec.rb`),
+  `unit/RTN14b/token-error-with-renewal-0` (`unit/connection/connection_open_failures_spec.rb`).
+  Gated `spec_error:`.
+- **Raised as:** ably/specification#507 (RTN15h1-0)
+  and ably/specification#546 (RTN15h2-0,
+  RTN15c5-0, RTN14b-0).
+
+### Realtime: mocks used outside their interface
+
+- `unit/RTN14b/token-renewal-fails-1` (`unit/connection/connection_open_failures_spec.rb`):
+  calls `conn.send_to_client(ERROR)` without `respond_with_success()`; mock_websocket.md
+  gives an unanswered PendingConnection no way to send, so the client never hears it.
+- `unit/RTN17e/http-uses-same-fallback-0` (`unit/connection/fallback_hosts_spec.rb`): the mock
+  HTTP client answers the connectivity check with `{}`, not "yes", so under RTN17j the
+  client mustn't move on to a fallback host.
+- Gated `spec_error:`. Not gated, handled with a `# NOTE:`: `RTN15h3` reads
+  `mock_ws.events[1].url` (that event is a CONNECTION_SUCCESS); `RTN16f`/`RTN16j` filter on
+  an undefined "ws_frame" event type; `RTL5l-1` calls `conn.respond_with_connected()` and
+  assigns `mock_ws.active_connection`; `RTN17f` passes a String to `respond_with_error`.
+- **Raised as:** ably/specification#546
+  (RTN14b-1) and ably/specification#574 (RTN17e-0).
+
+### Realtime: the ACK's `res` is an object, not an array
+
+- **Spec point:** TR4s.
+- **UTS says:** the ACK for a message operation sends `res: { "serials": [...] }`.
+- **features.md says:** TR4s makes `res` an Array of PublishResult, as channel_publish.md's
+  own ACKs (`res: [PublishResult(...)]`) are.
+- **Tests:** `unit/RTL32d/ack-returns-result-0` (`unit/channels/channel_update_delete_message_spec.rb`)
+  and `unit/RTL32b1/patch-message-action-0` (`unit/channels/channel_patch_message_spec.rb`)
+  read the result; the other update, delete, append and patch tests send the same ACK
+  without reading it. None is gated: ably-ruby reads a lone object as the first message's
+  result, so all of them pass as written. Each carries a `# NOTE:`.
+- **Raised as:** ably/specification#622.
+
+### Realtime: a missing vcdiff plugin is asserted to fail the channel with 40019
+
+- **Spec points:** PC3, RTL18.
+- **UTS says:** with no vcdiff plugin, a delta message sends the channel to FAILED with 40019.
+- **features.md says:** 40019 is defined only for a missing Objects plugin (RSL16b, RTL27b).
+  A delta that can't be decoded takes the RTL18 recovery: log 40018, discard, reattach.
+- **Tests:** `unit/PC3/no-plugin-fails-1` (`unit/channels/channel_delta_decoding_spec.rb`) and
+  `integration/PC3/no-plugin-causes-failed-2` (`integration/delta_decoding_spec.rb`). Gated
+  `spec_error:`.
+- **Raised as:** ably/specification#581, which
+  argues the opposite: that FAILED with 40019 is right and features.md should say so. If it
+  lands that way these gates come off and the client must change.
+
+### Realtime: auth assertions features.md doesn't support
+
+- `unit/RSA4c3/callback-error-connected-stays-0` (`unit/auth/auth_callback_errors_spec.rb`):
+  asserts `errorReason` stays null after a failed reauth while CONNECTED, citing RSA4c1 as
+  removed (specification#466). features.md at `96c5bbfe` still has RSA4c1, which sets the
+  80019 ErrorInfo as `errorReason`, and `RSA4c3/callback-error-stays-connected-0` in
+  `connection_auth` asserts exactly that.
+- `unit/RTC8c/authorize-disconnected-initiates-connection-0` (`unit/auth/realtime_authorize_spec.rb`):
+  titled DISCONNECTED but starts from INITIALIZED, which RTC8c (DISCONNECTED, SUSPENDED,
+  FAILED, CLOSED) doesn't cover. Not gated: ably-ruby connects from INITIALIZED too, so it
+  passes; it and the integration `RTC8c/authorize-initiates-connection-0`, which has the
+  same gap, carry a `# NOTE:`.
+- `RSA4c3-0` is gated `spec_error:`.
+- **Raised as:** ably/specification#466 (RSA4c3-0)
+  and ably/specification#576 (RTC8c-0).
+
+### Realtime: presence tests that need a client ID RTP15f forbids
+
+- **Spec points:** RTP15f, RTP8j, RSA7c.
+- `unit/RTP15c/enterclient-no-side-effects-0`: needs one client on which both `enter()` and
+  `enterClient("other-user")` succeed. RSA7c refuses `"*"` in ClientOptions, RTP8j makes
+  `enter()` fail with `"*"` or no client ID (the same file's
+  `enter-wildcard-clientid-errors-1` asserts it), and a concrete client ID fails RTP15f.
+- `unit/RTP17g/reentry-publishes-enter-with-data-0`: client ID `"admin"` calls
+  `enterClient("alice")` and `enterClient("bob")`, which RTP15f requires to fail.
+- Gated `spec_error:` (`unit/presence/realtime_presence_enter_spec.rb`,
+  `unit/presence/realtime_presence_reentry_spec.rb`). Not gated: `RTP19/stale-sync-removes-from-residuals-4`
+  expects a stale SYNC message to count as seen, where RTP2a discards stale messages
+  "without taking any action"; 3.0 behaves as the test expects, as 2.x did.
+- **Raised as:** ably/specification#507
+  (RTP15c-0, RTP17g-0).
+
+### Realtime: a presence map test asserts the value a newer message replaced
+
+- **Spec point:** RTP2b2.
+- **UTS says:** after putting msgSerial 5, then a stale 3, then a newer 7, the map holds
+  `"first"` (msgSerial 5).
+- **features.md says:** the newer message replaces the member (RTP2a, RTP2b2); the test's
+  own next assertion expects `"newer"`. Both assertions come after all three puts.
+- **Tests:** `unit/RTP2b2/newness-by-msgserial-index-0` (`unit/presence/presence_map_spec.rb`).
+  Gated `spec_error:`.
+- **Raised as:** ably/specification#591.
+
+### Realtime: token requests from the server package (extends the first entry)
+
+- `integration/RSA9a/token-request-server-accepted-0` and
+  `integration/RSA9/token-request-with-clientid-0` (`integration/auth/token_request_spec.rb`)
+  connect on a token from `createTokenRequest`. Verified against the sandbox with the 2.x
+  client: the server package's realtime connection is refused 40167 on it. A JWT can't stand
+  in, since the TokenRequest is what they test. Gated `spec_error:`. The realtime JWTs in
+  `integration/auth_spec.rb` and `integration/auth/token_renewal_spec.rb` carry the claim, as
+  the REST ones do.
+- **Raised as:** ably/specification#617 covers
+  the REST tests; extending it to these two is not yet posted.
+
 ## Failing Tests
 
 ### Unimplemented features
@@ -471,6 +641,8 @@ unless noted.
   `deviation:` (the test allows construction or first use).
   `TO/conflicting-options-validation-1` case 3 (`unit/types/options_types_spec.rb`) is
   adapted to `raise_error(ArgumentError)` instead, so its other two cases keep running.
+  The realtime client shares the check: `realtime/unit/RTC12/invalid-arguments-error-1`
+  (`spec/uts/realtime/unit/client/realtime_client_spec.rb`) is gated `deviation:` too.
 - **Status:** open bug.
 
 #### `create_token_request` ignores defaultTokenParams
@@ -815,6 +987,33 @@ Hash in the TK2 test, its documented form. Presence `get`/`history` send `limit=
   a device. This is the skip the spec asks for, not a harness gap; the unit tier gates the
   same missing support as a `deviation:`.
 
+### Realtime harness gaps
+
+- `unit/RTN20*` (4 tests, `unit/connection/network_change_spec.rb`): no mock network
+  listener, and the client has no network-listener seam. Also `not_applicable:` (below).
+- `unit/RTC12/constructor-string-detection-0` (`unit/client/realtime_client_spec.rb`):
+  `realtime_client` can't build a client from a bare String credential while also passing
+  the test seams.
+- `unit/RTL6c2/queued-when-disconnected-1` (`unit/channels/channel_publish_spec.rb`): the
+  mock accepts the immediate reconnect (RTN15a), so the client can't be held DISCONNECTED.
+- All three have `skip 'harness: ...'`.
+
+### The sandbox delivers a realtime patch as an update
+
+- **Spec points:** RTL32, TM2v, MPD4, TM9.
+- **UTS says:** a subscriber receives the `MESSAGE_PATCH` another client sends, with its
+  `patches`, and applying it with `Message.applyPatch` to its copy of the message gives the
+  message `getMessage()` returns.
+- **Sandbox:** the client sends `action: 6` with `patches` (checked on the wire), and the
+  stored message is patched, but subscribers receive a `MESSAGE_UPDATE` (action 1) carrying
+  the already-patched data and no `patches`. With no `MESSAGE_PATCH` there is nothing for
+  `applyPatch` to apply (TM9a refuses an update).
+- **Tests:** `integration/RTL32/patch-message-observed-4` and
+  `integration/RTL32/patch-json-text-apply-5` (`integration/mutable_messages_spec.rb`),
+  both protocols. Each skips once the event arrives, if it isn't a `MESSAGE_PATCH`, so they
+  run in full when the sandbox delivers patches. The patch itself and the stored result are
+  still exercised by the REST `RSL15` tests.
+
 ## Not applicable
 
 Tests for spec points ably-ruby deliberately doesn't implement, where features.md allows
@@ -847,6 +1046,18 @@ aren't deviations and aren't counted as gaps.
   when `rest_host` is also given. `TG/pagination-relative-urls-5`
   (`unit/types/paginated_result_spec.rb`, gated by the PaginatedResult entry) uses
   `endpoint: 'rest.ably.io'` for the spec's `restHost`.
+
+### Realtime: browser-only and OS-event points
+
+- `unit/RTN23c/heartbeats-bounce-query-param-0` (`unit/connection/heartbeat_spec.rb`):
+  `heartbeats=bounce` is for browser builds. The PING/PONG tests (RTN23c1) still run.
+- `unit/RTN20a/network-loss-connected-disconnects-0`, `-connecting-disconnects-1`,
+  `unit/RTN20b/network-available-disconnected-connects-0`,
+  `unit/RTN20c/network-available-connecting-restarts-0` (`unit/connection/network_change_spec.rb`):
+  RTN20 applies "when the client library can subscribe to the Operating System events";
+  a server library doesn't.
+- The RTN23a tests run: ably-ruby, like 2.x, takes the RTN23a branch (`heartbeats=true`)
+  under `websocket_heartbeats_disabled: true` and RTN23b otherwise.
 
 ## Candidate issues
 

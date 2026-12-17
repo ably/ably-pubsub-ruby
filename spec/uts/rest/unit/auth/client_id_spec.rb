@@ -225,7 +225,8 @@ RSpec.describe 'UTS rest/unit/auth/client_id' do
     # mismatch case above — the REST client raises an error with code 40102". RSA15c puts
     # the error after an auth request, and the RSA7 note leaves the timing open, so both
     # construction and the first authenticated request are inside the expectation. The
-    # Realtime case belongs to realtime/integration/auth.md and is not derived here.
+    # Realtime case is derived from realtime/integration/auth.md, in
+    # spec/uts/realtime/integration/auth_spec.rb.
     expect {
       client = rest_client(
         channel_status_mock,

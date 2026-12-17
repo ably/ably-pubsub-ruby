@@ -87,9 +87,9 @@ jobs:
           TIER: ${{ matrix.tier }}
         run: |
           if [ "$TIER" = unit ]; then
-            bundle exec rspec spec/uts/helpers spec/uts/rest/unit
+            bundle exec rspec spec/uts/helpers spec/uts/rest/unit spec/uts/realtime/unit
           else
-            bundle exec rspec spec/uts/rest/integration
+            bundle exec rspec spec/uts/rest/integration spec/uts/realtime/integration
           fi
   # Dry run of the release pipeline: the same consistency assertions release.yml's
   # pre-flight makes, plus a build of both gems — so a version-file or gemspec
