@@ -27,11 +27,17 @@ module UTS
     # block's result or re-raises what it raised. This is the specification's
     # +future = client.operation()+ in the await pattern: the request blocks its thread
     # until the test answers it through +mock_http.await_request+.
+    #
+    # It returns once the thread has blocked or finished. A blocking call blocks only
+    # after it has handed its command to the client, so a test that goes on to answer
+    # the call, process pending events or advance time never overtakes it.
     def in_background(&block)
-      Thread.new(&block).tap do |thread|
-        thread.report_on_exception = false
-        uts_background_threads << thread
-      end
+      thread = Thread.new(&block)
+      thread.report_on_exception = false
+      uts_background_threads << thread
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      Thread.pass while thread.status == 'run' && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      thread
     end
 
     # @api private
