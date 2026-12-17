@@ -594,7 +594,12 @@ module Ably
     end
 
     def ensure_api_key_sent_over_secure_connection
-      raise Ably::Exceptions::InsecureRequest, 'Cannot use Basic Auth over non-TLS connections' unless authentication_security_requirements_met?
+      return if authentication_security_requirements_met?
+
+      raise Ably::Exceptions::InsecureRequest.new(
+        'Cannot use Basic Auth over non-TLS connections', 401,
+        Ably::Exceptions::Codes::INVALID_USE_OF_BASIC_AUTH_OVER_NONTLS_TRANSPORT
+      )
     end
 
     # Basic Auth HTTP Authorization header value

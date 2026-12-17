@@ -223,7 +223,8 @@ so the integration tests' JWTs carry the claim. See
   authenticated endpoint, such as `channels.get("x").history()`.
 - **SDK:** sends `/time` over HTTP with no `Authorization` header, so the key never goes
   out, and raises `InsecureRequest` ("Cannot use Basic Auth over non-TLS connections",
-  `Auth#auth_header`, auth.rb:592) on the first request that authenticates.
+  `Auth#ensure_api_key_sent_over_secure_connection`, auth.rb:599) on the first request
+  that authenticates.
 - **Tests:** gated `spec_error:`. The section's id-less "Additional Test" (token auth over
   HTTP allowed) sits in the same `it` after the failing assertion, so while the gate is on
   it doesn't run either.
@@ -602,7 +603,7 @@ unless noted.
   and inside automatic renewal.
 - **Root cause:** `Auth#authorize_with_token` calls `Auth#token_client_id_allowed?`, which
   compares against `client_id`, set by `Auth#configure_client_id` from the first token; it
-  raises there (auth.rb:705). `configure_client_id` enforces the same rule as a second
+  raises there (auth.rb:715). `configure_client_id` enforces the same rule as a second
   line ("Client ID is immutable once configured"). Neither separates a configured clientId
   from one learned from a token. ably-python ported the same rule from this code.
 - **Tests (`deviation:`):** `RSA7/clientid-updated-after-authorize-0`
