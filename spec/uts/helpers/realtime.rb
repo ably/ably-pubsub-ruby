@@ -14,7 +14,8 @@ module UTS
     AWAIT_TIMEOUT = 5
 
     # How long one example may run before it fails, in seconds: a blocking call the client
-    # never completes fails its test rather than hanging the suite.
+    # never completes fails its test rather than hanging the suite. Proxy examples get
+    # {Proxy::EXAMPLE_TIMEOUT}.
     EXAMPLE_TIMEOUT = 20
 
     # Raised in an example that ran past {EXAMPLE_TIMEOUT}.
@@ -39,7 +40,8 @@ module UTS
       end
 
       config.around(:example, file_path: %r{spec/uts/realtime/}) do |example|
-        Timeout.timeout(EXAMPLE_TIMEOUT, ExampleTimeout, "example ran past #{EXAMPLE_TIMEOUT}s") { example.run }
+        limit = example.metadata[:file_path].include?('/proxy/') ? Proxy::EXAMPLE_TIMEOUT : EXAMPLE_TIMEOUT
+        Timeout.timeout(limit, ExampleTimeout, "example ran past #{limit}s") { example.run }
       end
 
       config.after(:example, file_path: %r{spec/uts/}) do

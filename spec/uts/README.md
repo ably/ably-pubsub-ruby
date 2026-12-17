@@ -195,8 +195,31 @@ Three specifications, `presence`, `batch_presence` and `revoke_tokens`, need a r
 client. They use `sandbox_realtime_client` (see [Helpers](#helpers)), whose calls block
 until they finish, so an `AWAIT` is a plain call.
 
-`uts/rest/integration/proxy` and `uts/realtime/integration/proxy` need
-[ably/uts-proxy](https://github.com/ably/uts-proxy). They aren't derived yet.
+### Proxy tests
+
+The tests under `proxy/` reach the sandbox through
+[ably/uts-proxy](https://github.com/ably/uts-proxy), which injects faults: it refuses
+connections, replaces or suppresses frames, and answers HTTP requests itself
+(`uts/docs/proxy.md`). `helpers/proxy.rb` downloads the pinned release (v0.3.0) into
+`~/.cache/uts-proxy/` the first time, checks it against the release's checksums, and
+starts it on a free port. It stops the proxy when the run ends.
+
+- `create_proxy_session(rules: [...])` is the specifications' `create_proxy_session`. Its
+  rules are the specifications' JSON, as Hashes with string keys. The session has
+  `add_rules`, `trigger_action`, `get_log` and `proxy_port`, and is closed after the test.
+- `proxy_realtime_client(session, **options)` and `proxy_rest_client(session, **options)`
+  build a client through the session, with the options every proxy specification gives:
+  `endpoint: 'localhost'`, the session's port, `tls: false`, JSON and no auto-connect.
+- `jwt_auth_callback(key = sandbox.key(0), client_id: nil, calls: nil)` is the
+  specifications' JWT `authCallback`. A client on the proxy can't use the key: the proxy
+  speaks plain HTTP, and RSA1 and RSC18 refuse Basic Auth without TLS (40103). Where a
+  specification gives `key:`, the test uses this callback instead, with a `# NOTE:`.
+- Each proxy example may run for 120 seconds (`UTS::Proxy::EXAMPLE_TIMEOUT`), since the
+  specifications allow up to 30 seconds for a single reconnection.
+
+Two environment variables change where the proxy comes from: `UTS_PROXY_LOCAL_PATH` runs
+a locally built binary instead of the release, and `UTS_PROXY_CONTROL_URL` uses a proxy
+that's already running, such as `http://localhost:9100`.
 
 Don't define constants inside an `RSpec.describe` block: they become top-level
 constants and leak between files. Use methods or locals instead.
