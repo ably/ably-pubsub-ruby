@@ -58,7 +58,8 @@ jobs:
           parallel: true
   # Tests derived from the Universal Test Specifications (spec/uts). The unit tier is
   # served by a mock and runs on every Ruby; the integration tier provisions a sandbox
-  # app, so it runs on one.
+  # app, so it runs on one. The proxy tier is the integration tests that go through
+  # ably/uts-proxy, which the tests download themselves.
   uts:
     runs-on: ubuntu-24.04
     permissions:
@@ -73,6 +74,7 @@ jobs:
           - { ruby: '3.2', tier: 'unit' }
           - { ruby: '3.3', tier: 'unit' }
           - { ruby: '3.3', tier: 'integration' }
+          - { ruby: '3.3', tier: 'proxy' }
     steps:
       - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
         with:
@@ -88,8 +90,10 @@ jobs:
         run: |
           if [ "$TIER" = unit ]; then
             bundle exec rspec spec/uts/helpers spec/uts/rest/unit spec/uts/realtime/unit
+          elif [ "$TIER" = proxy ]; then
+            bundle exec rspec spec/uts/rest/integration/proxy spec/uts/realtime/integration/proxy
           else
-            bundle exec rspec spec/uts/rest/integration spec/uts/realtime/integration
+            bundle exec rspec spec/uts/rest/integration spec/uts/realtime/integration --exclude-pattern '**/proxy/**'
           fi
   # Dry run of the release pipeline: the same consistency assertions release.yml's
   # pre-flight makes, plus a build of both gems — so a version-file or gemspec

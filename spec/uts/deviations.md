@@ -7,21 +7,23 @@ They appear in that order, even when a section has no entries. A `## Not applica
 section and a `## Candidate issues` list follow them.
 
 The REST tests are derived from ably/specification at `33505500` (main on 15 December
-2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026).
+2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026). The proxy tests of
+both tiers (`*/integration/proxy`) are derived at `96c5bbfe` too.
 
 **The realtime tier runs against the threaded 3.0 client.** The tests were derived before the
 client existed and the client was then written to pass them, siding with the specification
-wherever it and 2.x differ. 536 realtime Test IDs in all, every one derived. The realtime
-entries below are UTS Spec Errors (each checked against features.md at `96c5bbfe`), harness
-and sandbox gaps, and not-applicable points. The only realtime Failing Test shares its cause
+wherever it and 2.x differ. 567 realtime Test IDs in all, 31 of them proxy tests, every one
+derived. The realtime entries below are UTS Spec Errors (each checked against features.md at
+`96c5bbfe`), harness and sandbox gaps, and not-applicable points. The only realtime Failing Test shares its cause
 with a REST one (RSC1b, under Auth); there are no realtime Adapted Tests.
 
 **Realtime counts.** Unit tier: 493 examples, 31 pending: 23 gated `spec_error:`, 1 gated
 `deviation:`, 5 `not_applicable:` and 2 harness `skip`s. Four of the `not_applicable:` tests
 (RTN20) would also reach a harness `skip` if they ran.
-Integration tier: 71 examples (the protocol-dependent ones run for both JSON and msgpack),
-16 pending: 4 gated `spec_error:`, 8 harness `skip`s (no real vcdiff decoder) and 4 that skip
-where the sandbox delivers a patch as an update. Every gated realtime test fails under
+Integration tier: 102 examples, 31 of them proxy tests (the protocol-dependent ones run for
+both JSON and msgpack; the proxy tests run on JSON only), 16 pending: 4 gated `spec_error:`,
+8 harness `skip`s (no real vcdiff decoder) and 4 that skip where the sandbox delivers a
+patch as an update. Every proxy test runs. Every gated realtime test fails under
 `RUN_DEVIATIONS=1`; `not_applicable:` tests stay skipped.
 
 Test names below are UTS Test IDs (`rest/unit/...` or `rest/integration/...`, prefix
@@ -32,9 +34,9 @@ are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts abl
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
 **Counts.** Unit tier: 530 examples (11 of them harness tests), 136 gated and 15 not
-applicable; all 136 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
-examples, 16 pending: 14 gated and 2 `skip` (the two `push_channels` tests).
-599 Test IDs in all.
+applicable; all 136 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 130
+examples, 8 of them proxy tests, 17 pending: 15 gated and 2 `skip` (the two `push_channels`
+tests). 607 Test IDs in all, 8 of them proxy tests.
 
 **Token auth and the server package.** Every client the `ably-pubsub-server` package builds
 declares the server side, and Ably refuses a declared server on any token that isn't a JWT
@@ -56,8 +58,11 @@ so the integration tests' JWTs carry the claim. See
 ### Token-auth tests assume a client that doesn't declare the server side
 
 - **Raised as:** ably/specification#617.
-- **Spec points:** RSL1m4 (`integration/publish.md`), RSA8 (`integration/auth.md`), and the
-  realtime setup of RSA17g/RSA17c (`integration/revoke_tokens.md`).
+- **Spec points:** RSL1m4 (`integration/publish.md`), RSA8 (`integration/auth.md`), the
+  realtime setup of RSA17g/RSA17c (`integration/revoke_tokens.md`), and in the proxy tests
+  RSL1k4 (`integration/proxy/rest_fallback.md`), RSC10 (`realtime/integration/proxy/rest_faults.md`),
+  RTN14b (`realtime/integration/proxy/connection_open_failures.md`) and RTN15h1
+  (`realtime/integration/proxy/connection_resume.md`).
 - **UTS says:** a client on an Ably Token from `requestToken()`, or on a JWT with no client-type
   claim, publishes, reads and connects like any other.
 - **What's wrong:** every client here comes from `Ably::PubSub::Server.create_http_client` /
@@ -78,10 +83,63 @@ so the integration tests' JWTs carry the claim. See
   pass, getting 40012 and 40160 as specified; the RSA17 realtime connection succeeds, and
   those two stay gated as unimplemented. `RSA8/token-auth-native-1` and
   `RSA8/auth-callback-token-request-2` keep their Ably Tokens and pass only on channel status.
+- **Proxy tests:** `rest/proxy/RSL1k4/idempotent-retry-dedup-0`,
+  `realtime/proxy/RSC10/token-renewal-on-401-0` and
+  `realtime/proxy/RTN14b/token-error-renew-reconnect-0` get their token from an inner client's
+  `requestToken()`. Each uses `jwt_auth_callback` instead, which signs a JWT carrying the
+  claim; the tests are about renewal and retries, not the token request.
+  `realtime/proxy/RTN15h1/token-error-nonrenewable-failed-0` connects on a bare `token:` from
+  `requestToken()`; it gets a bare JWT with the claim, so the client still has no means to
+  renew it. Each site carries a `# NOTE:`, and all four pass. `realtime/proxy/RSC15m/http-503-no-fallback-0`
+  and the `/time` tests in `rest_fallback_spec.rb` keep `requestToken()`: their token never
+  reaches the sandbox.
 - **SDK follow-ups (not test failures):** the SDK can't issue a token its own server clients
   accept (`request_token` and `create_token_request` make Ably Tokens, and there's no JWT
   helper); a server client on token auth is built without warning and fails on first use;
   and `UPDATING.md` offers `create_http_client(token: 'token')` with no caveat.
+
+### Proxy tests give the client `key:` over a connection without TLS (not gated)
+
+- **Raised as:** ably/specification#624.
+- **Spec points:** RSA1, RSC18; the tests are RTN14a, RTN14c, RTN14d and RTN14g
+  (`realtime/integration/proxy/connection_open_failures.md`) and MPD4
+  (`realtime/integration/proxy/message_patch_decoding.md`). `uts/docs/proxy.md` gives the
+  same options to every proxy test.
+- **UTS says:** the client under test has `key: api_key` and `tls: false`, since the proxy
+  speaks plain HTTP and WebSocket to the client.
+- **features.md says:** RSA1: "Any attempt to use Basic Auth over HTTP without TLS will result
+  in an error"; RSC18: "Basic Auth over HTTP will result in an error as private keys cannot be
+  submitted over an insecure connection". ably-ruby fails the connection with 40103/401 before
+  opening it, so the tests can't run as written. Most proxy tests already use an
+  `authCallback`, and `rest_faults.md` says why.
+- **Tests:** all five use `jwt_auth_callback` in place of the key, with a `# NOTE:` at the site,
+  and pass. None of them is about authentication, and none asserts on the `key` query param.
+
+### Proxy tests: waits that can return early, and a placeholder uts-proxy lacks (not gated)
+
+All of these pass as derived; each site carries a `# NOTE:`. The first three are raised as
+ably/specification#625.
+
+- `realtime/proxy/RTL13a/unsolicited-detach-reattach-0` (`channel_faults_spec.rb`): after
+  injecting DETACHED the UTS waits for `channel.state == attached`, but the channel is still
+  ATTACHED when the wait starts, so it returns at once. The test first waits for the recorded
+  ATTACHING then ATTACHED (RTL13a), then for the state.
+- `realtime/proxy/RTN16d/recovery-preserves-connid-0` (`connection_resume_spec.rb`): after
+  forcing the first transport closed, the UTS closes client 1 "without allowing it to
+  reconnect", but RTN15a reconnects at once. It passes because the close arrives while the
+  new transport is still opening, and an unopened attempt is abandoned without a CLOSE. If
+  that transport won, the client would send CLOSE (RTN12f) and the server would discard the
+  connection the test then recovers. A `refuse_connection` rule on the second `ws_connect`
+  would make it deterministic.
+- `realtime/proxy/RTN19a/unacked-resent-on-resume-0` (`connection_resume_spec.rb`): the
+  `AWAIT_STATE connected` right after `trigger_action(close)` can return before the client
+  has seen the close. The later wait for the publish to complete covers it.
+- `realtime/proxy/RTN14h/resume-after-ttl-expiry-0` (`connection_resume_spec.rb`): the rule
+  replaces CONNECTED with `connectionKey: "__PASSTHROUGH__"`, which uts-proxy has no
+  placeholder for (v0.3.0 and main send a `replace` message verbatim). The client's key is
+  that literal string, so the resume after SUSPENDED fails as an invalid key rather than an
+  expired one. The client-side RTN14h behaviour is still tested. Raised in
+  ably/specification#552 and as item 6 of #561 (both open).
 
 ### RSA10j fixture answers the authUrl with a channel body
 
@@ -296,7 +354,8 @@ no Test ID, so it isn't derived.
   no `fallbackHosts: []`, so after the refused first attempt RTN17f/RTN17j send the second
   to a fallback host, which succeeds; the client is never DISCONNECTED. (Its null
   `errorReason` after reconnecting goes beyond RTN25, which names no point that clears it
-  but RTN11d. 3.0 clears it on a CONNECTED without an error anyway, as ably-js does.)
+  but RTN11d. 3.0 clears it on a CONNECTED without an error anyway, as ably-js does and as
+  the proxy tests RTN15b-0 and RTN15h3-0 expect.)
 - `unit/RTB1/suspended-channel-retry-delay-1` (`unit/connection/backoff_jitter_spec.rb`):
   triggers the reattach with a channel ERROR, which RTL14 makes FAILED; only DETACHED
   reattaches (RTL13a).
@@ -743,7 +802,9 @@ unless noted.
 
 #### A CloudFront 4xx is not retried against a fallback host
 
-- **Spec point:** RSC15l4. Test: `RSC15l4/cloudfront-error-triggers-fallback-0` (`unit/fallback_spec.rb`).
+- **Spec point:** RSC15l4. Tests: `RSC15l4/cloudfront-error-triggers-fallback-0` (`unit/fallback_spec.rb`)
+  and `rest/proxy/RSC15l4/cloudfront-header-fallback-0` (`integration/proxy/rest_fallback_spec.rb`),
+  where the proxy answers with a real 403 and `Server: CloudFront`.
 - **Spec says:** a response with `Server: CloudFront` and status >= 400 qualifies for a
   fallback retry.
 - **SDK:** ignores the `Server` header. `Middleware::Exceptions#on_complete` raises
@@ -909,8 +970,9 @@ unless noted.
 ## Adapted Tests
 
 Not recorded as deviations: ably-ruby returns `TokenDetails#expires`/`#issued`,
-`TokenRequest#timestamp`, `Message#timestamp` and `PresenceMessage#timestamp` as a Ruby
-`Time` (TD3/TD4 allow this; the tests compare in milliseconds), and renders TokenParams as a
+`TokenRequest#timestamp`, `Message#timestamp`, `PresenceMessage#timestamp` and `time()` as a
+Ruby `Time` (TD3/TD4 allow this; the tests compare in milliseconds, and the proxy tests
+assert `time()` returns a `Time`), and renders TokenParams as a
 Hash in the TK2 test, its documented form. Presence `get`/`history` send `limit=100` /
 `direction=backwards`, which their specs allow.
 

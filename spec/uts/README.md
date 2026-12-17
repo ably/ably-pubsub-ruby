@@ -9,9 +9,10 @@ Read `uts/docs/writing-derived-tests.md` in the specification repository before 
 or changing tests here, and `uts/docs/integration-testing.md` for the integration tier.
 Record anything that departs from a specification in [deviations.md](deviations.md).
 
-The tests are derived from ably/specification at `33505500`. To re-derive, diff
-`uts/rest` from that commit to the new one, update the affected tests, and record the
-new commit here and at the top of [deviations.md](deviations.md).
+The REST tests are derived from ably/specification at `33505500`, except the proxy tests
+(`96c5bbfe`). To re-derive, diff `uts/rest` from that commit to the new one, update the
+affected tests, and record the new commit here and at the top of
+[deviations.md](deviations.md).
 
 The derived tests don't depend on `spec/spec_helper.rb`. They load
 [uts_helper.rb](uts_helper.rb) instead, which brings in neither WebMock nor the legacy
@@ -29,7 +30,8 @@ helpers/                uts/*/helpers: the infrastructure the specifications ass
 rest/unit/              uts/rest/unit: every request is served by a mock, no network
 rest/integration/       uts/rest/integration: runs against the Ably sandbox
 realtime/unit/          uts/realtime/unit: a mock WebSocket and a fake clock, no network
-realtime/integration/   uts/realtime/integration, outside proxy/: runs against the Ably sandbox
+realtime/integration/   uts/realtime/integration: runs against the Ably sandbox
+*/integration/proxy/    uts/*/integration/proxy: the sandbox, through ably/uts-proxy
 ```
 
 A realtime specification named `*_test.md` drops the `_test`:
@@ -45,6 +47,9 @@ bundle exec rspec spec/uts/rest/integration             # needs network access
 bundle exec rspec spec/uts/realtime/integration         # needs network access
 bundle exec rspec spec/uts                              # everything
 ```
+
+The integration directories include their `proxy/` tests. To leave those out, add
+`--exclude-pattern '**/proxy/**'`.
 
 To see a client's log while debugging a test, set `UTS_LOG_LEVEL` (`debug`, `info`,
 ...). It is off by default.
