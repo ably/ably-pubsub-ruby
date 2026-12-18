@@ -4,15 +4,13 @@
 #
 # Spec points: RSL11, RSL11a, RSL11a1, RSL11b, RSL11c
 #
-# ably-ruby does not implement RestChannel#getMessage, so every test here is translated
-# against the API RSL11 describes, as Channel#get_message, and gated as a deviation.
+# RestChannel#getMessage is Channel#get_message.
 
 require 'uts/uts_helper'
 
 RSpec.describe 'UTS rest/unit/channel/get_message' do
   # UTS: rest/unit/RSL11b/get-correct-endpoint-0
-  it 'RSL11b - getMessage sends GET to correct endpoint',
-     deviation: 'RestChannel#getMessage (RSL11) is not implemented' do
+  it 'RSL11b - getMessage sends GET to correct endpoint' do
     channel_name = "test-RSL11b-#{random_id}"
     captured_requests = []
 
@@ -42,8 +40,7 @@ RSpec.describe 'UTS rest/unit/channel/get_message' do
   end
 
   # UTS: rest/unit/RSL11c/returns-decoded-message-0
-  it 'RSL11c - getMessage returns decoded Message',
-     deviation: 'RestChannel#getMessage (RSL11) is not implemented' do
+  it 'RSL11c - getMessage returns decoded Message' do
     channel_name = "test-RSL11c-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(
@@ -81,8 +78,7 @@ RSpec.describe 'UTS rest/unit/channel/get_message' do
   end
 
   # UTS: rest/unit/RSL11b/url-encodes-serial-1
-  it 'RSL11b - getMessage URL-encodes serial in path',
-     deviation: 'RestChannel#getMessage (RSL11) is not implemented' do
+  it 'RSL11b - getMessage URL-encodes serial in path' do
     channel_name = "test-RSL11b-encode-#{random_id}"
     captured_requests = []
     serial_with_special_chars = 'serial/with:special+chars'
@@ -110,8 +106,7 @@ RSpec.describe 'UTS rest/unit/channel/get_message' do
   end
 
   # UTS: rest/unit/RSL11a/missing-serial-error-0
-  it 'RSL11a - getMessage with missing serial throws error',
-     deviation: 'RestChannel#getMessage (RSL11) is not implemented' do
+  it 'RSL11a - getMessage with missing serial throws error' do
     channel_name = "test-RSL11a-error-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(

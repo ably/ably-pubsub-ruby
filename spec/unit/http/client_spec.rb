@@ -15,7 +15,10 @@ describe Ably::PubSub::Http::Client do
         let(:client_options) { { key: 'appid.keyuid:keysecret', tls: false } }
 
         it 'fails for any operation with basic auth and attempting to send an API key over a non-secure connection (#RSA1)' do
-          expect { subject.channel('a').publish('event', 'message') }.to raise_error(Ably::Exceptions::InsecureRequest)
+          expect { subject.channel('a').publish('event', 'message') }.to raise_error(Ably::Exceptions::InsecureRequest) { |error|
+            expect(error.code).to eq(40103)
+            expect(error.status).to eq(401)
+          }
         end
       end
     end
@@ -64,7 +67,10 @@ describe Ably::PubSub::Http::Client do
           let(:client_options) { { use_token_auth: false, key: 'appid.keyuid:keysecret', tls: false } }
 
           it 'fails for any operation with basic auth and attempting to send an API key over a non-secure connection' do
-            expect { subject.channel('a').publish('event', 'message') }.to raise_error(Ably::Exceptions::InsecureRequest)
+            expect { subject.channel('a').publish('event', 'message') }.to raise_error(Ably::Exceptions::InsecureRequest) { |error|
+              expect(error.code).to eq(40103)
+              expect(error.status).to eq(401)
+            }
           end
         end
 

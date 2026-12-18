@@ -38,6 +38,7 @@ module Ably::Models
       :meta,              # 3
       :message_summary,   # 4
       :message_append,    # 5
+      :message_patch,     # 6
     )
 
     # Statically register a default set of encoders for this class
@@ -50,10 +51,10 @@ module Ably::Models
     # @param  attributes [Hash]             object with the underlying message detail key value attributes
     # @param  [Hash]      options           an options Hash for this initializer
     # @option options     [ProtocolMessage] :protocol_message  An optional protocol message to assocate the presence message with
-    # @option options     [Logger]          :logger            An optional Logger to be used by {Ably::Modules::SafeDeferrable} if an exception is caught in a callback
+    # @option options     [Logger]          :logger            An optional Logger
     #
     def initialize(attributes, options = {})
-      @logger           = options[:logger] # Logger expected for SafeDeferrable
+      @logger           = options[:logger]
       @protocol_message = options[:protocol_message]
       @raw_hash_object  = attributes
 
@@ -115,7 +116,10 @@ module Ably::Models
     # @return [String]
     #
     def id
-      attributes.fetch(:id) { "#{protocol_message.id!}:#{protocol_message_index}" }
+      attributes.fetch(:id) do
+        # TM2a: from the ProtocolMessage's id, if it has one.
+        "#{protocol_message.id}:#{protocol_message_index}" if assigned_to_protocol_message? && protocol_message.id
+      end
     end
 
     # The connection ID of the publisher of this message.
@@ -162,14 +166,51 @@ module Ably::Models
       attributes[:serial]
     end
 
-    # Version information about this message.
+    # Version information about this message, as received. A version received without a
+    # +serial+ or +timestamp+, or a message received without a version, takes them from the
+    # message's own +serial+ and +timestamp+ (TM2s1, TM2s2). Nil for a message with no
+    # version, serial or timestamp, such as one constructed to be published.
     #
     # @spec TM2s
     #
-    # @return [Hash, nil]
+    # @return [MessageVersion, nil]
     #
     def version
-      attributes[:version]
+      return @version if @version
+      return @version = attributes[:version] if attributes[:version].kind_of?(MessageVersion)
+      return nil unless attributes[:version] || serial || timestamp_ms
+
+      version_attributes = IdiomaticRubyWrapper((attributes[:version] || {}).dup, stop_at: [:metadata])
+      version_attributes[:serial] = serial if version_attributes[:serial].nil? && serial
+      version_attributes[:timestamp] = timestamp_ms if version_attributes[:timestamp].nil? && timestamp_ms
+      @version = MessageVersion.new(version_attributes.attributes)
+    end
+
+    # A summary of the annotations of this message, empty when it has none.
+    #
+    # @spec TM2u
+    #
+    # @return [MessageAnnotations]
+    #
+    def annotations
+      @annotations ||= case attributes[:annotations]
+      when MessageAnnotations
+        attributes[:annotations]
+      else
+        MessageAnnotations.new(attributes[:annotations])
+      end
+    end
+
+    # The changes a message whose action is MESSAGE_PATCH makes to the message with the same
+    # serial. Populate it, as a {MessagePatches} or a Hash of its attributes, on the message
+    # passed to +patch_message+.
+    #
+    # @spec TM2v
+    #
+    # @return [MessagePatches, nil]
+    #
+    def patches
+      @patches ||= Ably::Models.MessagePatches(attributes[:patches])
     end
 
     # Timestamp of when the message was created.
@@ -196,7 +237,46 @@ module Ably::Models
     def as_json(*args)
       attributes.dup.tap do |message|
         message['action'] = action.to_i if attributes[:action]
+        message['patches'] = patches.as_json if attributes[:patches]
+        %w(version annotations).each do |name|
+          value = attributes[name.to_sym]
+          message[name] = value.as_json if value.kind_of?(Ably::Modules::ModelCommon)
+        end
       end.as_json.reject { |key, val| val.nil? }
+    end
+
+    # Decodes the message's data as {Ably::Modules::Encodeable#decode} does, and the data of
+    # any patch operations per MPD4.
+    #
+    # @api private
+    def decode(encoders, channel_options, &error_block)
+      super.tap do
+        if attributes[:patches]
+          decoded = patches.decode_from_wire
+          set_attributes_object(attributes.dup.tap { |message| message[:patches] = decoded })
+        end
+      end
+    end
+
+    # Applies +patch+, a message whose action is MESSAGE_PATCH, to +message+, returning a new
+    # Message that represents +message+ with the patch applied: its action is MESSAGE_UPDATE,
+    # its +data+, +encoding+ and +extras+ are patched, and its +version+ is the patch's. A
+    # subscriber keeps a message up to date by applying each patch it receives for it in turn.
+    # Neither message is mutated.
+    #
+    # @spec TM9
+    #
+    # @param message [Message] a MESSAGE_CREATE or MESSAGE_UPDATE received from Ably, or the result
+    #   of an earlier +apply_patch+
+    # @param patch [Message] a message whose action is MESSAGE_PATCH, with the same serial
+    #
+    # @return [Message]
+    #
+    # @raise [Ably::Exceptions::InvalidRequest] code 40000 if +patch+ is not a MESSAGE_PATCH or is
+    #   for another message; code 40013 if any of its operations can't be applied
+    #
+    def self.apply_patch(message, patch)
+      MessagePatchApplier.apply(message, patch)
     end
 
     def to_json(*args)
@@ -278,7 +358,16 @@ module Ably::Models
     end
 
     def set_attributes_object(new_attributes)
-      @attributes = IdiomaticRubyWrapper(new_attributes.clone, stop_at: [:data, :extras, :version])
+      @patches = @version = @annotations = nil
+      @attributes = IdiomaticRubyWrapper(new_attributes.clone, stop_at: [:data, :extras, :version, :patches, :annotations])
+    end
+
+    # The timestamp in milliseconds, from the message or its ProtocolMessage, without raising
+    # when it has neither.
+    def timestamp_ms
+      return attributes[:timestamp] if attributes[:timestamp].kind_of?(Numeric)
+      return nil unless assigned_to_protocol_message? && protocol_message.timestamp
+      as_since_epoch(protocol_message.timestamp)
     end
 
     def logger

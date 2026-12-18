@@ -7,29 +7,21 @@ module Ably::Models
 
   class HttpPaginatedResponse < PaginatedResult
     # Retrieve the first page of results.
-    # When used as part of the {Ably::PubSub::Realtime} library, it will return a {Ably::Util::SafeDeferrable} object,
-    #   and allows an optional success callback block to be provided.
     #
-    # @return [HttpPaginatedResponse,Ably::Util::SafeDeferrable]
+    # @return [HttpPaginatedResponse, nil]
     #
-    def first(&success_callback)
-      async_wrap_if_realtime(success_callback) do
-        return nil unless supports_pagination?
-        HttpPaginatedResponse.new(client.get(pagination_url('first')), base_url, client, pagination_options, &each_block)
-      end
+    def first
+      return nil unless supports_pagination?
+      HttpPaginatedResponse.new(client.get(pagination_url('first')), base_url, client, pagination_options, &each_block)
     end
 
     # Retrieve the next page of results.
-    # When used as part of the {Ably::PubSub::Realtime} library, it will return a {Ably::Util::SafeDeferrable} object,
-    #   and allows an optional success callback block to be provided.
     #
-    # @return [HttpPaginatedResponse,Ably::Util::SafeDeferrable]
+    # @return [HttpPaginatedResponse, nil]
     #
-    def next(&success_callback)
-      async_wrap_if_realtime(success_callback) do
-        return nil unless has_next?
-        HttpPaginatedResponse.new(client.get(pagination_url('next')), base_url, client, pagination_options, &each_block)
-      end
+    def next
+      return nil unless has_next?
+      HttpPaginatedResponse.new(client.get(pagination_url('next')), base_url, client, pagination_options, &each_block)
     end
 
     # The HTTP status code of the response.

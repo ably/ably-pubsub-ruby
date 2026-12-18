@@ -62,12 +62,23 @@ module Ably::Models
 
     # Information pertaining to what caused the error where available.
     #
+    # A cause received as a Hash is returned as an ErrorInfo; an ErrorInfo or exception given
+    # as the cause is returned as it is.
+    #
     # @spec TI1
     #
-    # @return [Ably::Models::ErrorInfo]
+    # @return [Ably::Models::ErrorInfo, Exception, nil]
     #
     def cause
-      attributes[:cause]
+      value = attributes[:cause]
+      case value
+      when IdiomaticRubyWrapper
+        @cause ||= ErrorInfo.new(value.attributes)
+      when Hash
+        @cause ||= ErrorInfo.new(value)
+      else
+        value
+      end
     end
 
     # HTTP Status Code corresponding to this error, where applicable.

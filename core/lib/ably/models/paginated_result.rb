@@ -31,7 +31,6 @@ module Ably::Models
       @coerce_into   = options[:coerce_into]
       @raw_body      = http_response.body
       @each_block    = each_block
-      @make_async    = options.fetch(:async_blocking_operations, false)
 
       @items = http_response.body
       if @items.nil? || @items.to_s.strip.empty?
@@ -47,29 +46,22 @@ module Ably::Models
     #
     # @spec TG5
     #
-    # @return [PaginatedResult, Ably::Util::SafeDeferrable]
+    # @return [PaginatedResult, nil]
     #
-    def first(&success_callback)
-      async_wrap_if_realtime(success_callback) do
-        return nil unless supports_pagination?
-        PaginatedResult.new(client.get(pagination_url('first')), base_url, client, pagination_options, &each_block)
-      end
+    def first
+      return nil unless supports_pagination?
+      PaginatedResult.new(client.get(pagination_url('first')), base_url, client, pagination_options, &each_block)
     end
 
     # Retrieve the next page of results.
     #
-    # When used as part of the {Ably::PubSub::Realtime} library, it will return a {Ably::Util::SafeDeferrable} object,
-    # and allows an optional success callback block to be provided.
-    #
     # @spec TG4
     #
-    # @return [PaginatedResult,Ably::Util::SafeDeferrable]
+    # @return [PaginatedResult, nil]
     #
-    def next(&success_callback)
-      async_wrap_if_realtime(success_callback) do
-        return nil unless has_next?
-        PaginatedResult.new(client.get(pagination_url('next')), base_url, client, pagination_options, &each_block)
-      end
+    def next
+      return nil unless has_next?
+      PaginatedResult.new(client.get(pagination_url('next')), base_url, client, pagination_options, &each_block)
     end
 
     # Returns true if this page is the last page and returns false if there are more pages available by calling next available.
@@ -138,10 +130,6 @@ module Ably::Models
       @each_block
     end
 
-    def make_async
-      @make_async
-    end
-
     def coerce_items_into(items, type_string)
       items.map do |item|
         @coerce_into.split('::').inject(Kernel) do |base, klass_name|
@@ -179,24 +167,8 @@ module Ably::Models
 
     def pagination_options
       {
-        coerce_into: coerce_into,
-        async_blocking_operations: make_async
+        coerce_into: coerce_into
       }
-    end
-
-    def async_wrap_if_realtime(success_callback, &operation)
-      if make_async
-        # async_wrap comes from AsyncWrapper, which loading the realtime client mixes in. An
-        # HTTP-only application may not have loaded it yet.
-        require 'ably/pubsub/realtime'
-        async_wrap success_callback, &operation
-      else
-        yield
-      end
-    end
-
-    def logger
-      client.logger
     end
   end
 end

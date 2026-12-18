@@ -52,10 +52,10 @@ module Ably::Models
     # @param  attributes  [Hash]            object with the underlying presence message key value attributes
     # @param  [Hash]      options           an options Hash for this initializer
     # @option options     [ProtocolMessage] :protocol_message  An optional protocol message to assocate the presence message with
-    # @option options     [Logger]          :logger            An optional Logger to be used by {Ably::Modules::SafeDeferrable} if an exception is caught in a callback
+    # @option options     [Logger]          :logger            An optional Logger
     #
     def initialize(attributes, options = {})
-      @logger           = options[:logger] # Logger expected for SafeDeferrable
+      @logger           = options[:logger]
       @protocol_message = options[:protocol_message]
       @raw_hash_object  = attributes
 
@@ -107,7 +107,9 @@ module Ably::Models
     # @return [String]
     #
     def id
-      attributes.fetch(:id) { "#{protocol_message.id!}:#{protocol_message_index}" }
+      attributes.fetch(:id) do
+        "#{protocol_message.id}:#{protocol_message_index}" if assigned_to_protocol_message? && protocol_message.id
+      end
     end
 
     # The ID of the connection associated with the client that published the {Ably::Models::PresenceMessage}.
@@ -140,7 +142,7 @@ module Ably::Models
     def timestamp
       if attributes[:timestamp]
         as_time_from_epoch(attributes[:timestamp])
-      else
+      elsif assigned_to_protocol_message?
         protocol_message.timestamp
       end
     end
@@ -218,7 +220,7 @@ module Ably::Models
       self.class.new(attributes.to_hash.merge(
         id: new_attributes[:id] || id,
         connection_id: new_attributes[:connection_id] || connection_id,
-        timestamp: new_attributes[:timestamp] || as_since_epoch(timestamp)
+        timestamp: new_attributes[:timestamp] || (timestamp && as_since_epoch(timestamp))
       ).merge(new_attributes.to_hash))
     end
 

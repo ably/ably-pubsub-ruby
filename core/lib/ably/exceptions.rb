@@ -116,7 +116,7 @@ module Ably
 
     class AuthenticationFailed < ConnectionError; end
 
-    # Invalid State Change error on a {https://github.com/gocardless/statesman Statesman State Machine}
+    # An invalid state change was requested
     class InvalidStateChange < BaseAblyException; end
 
     class InvalidState < BaseAblyException; end
@@ -170,5 +170,9 @@ module Ably
     # an Ably per-side package. The package a client is created from is what declares the
     # client's side to the platform, so a directly constructed client declares none.
     class DirectConstructionNotSupported < BaseAblyException; end
+
+    # A blocking call's +timeout:+ passed before it had a result. The operation it was
+    # waiting on is not cancelled.
+    class TimeoutError < BaseAblyException; end
   end
 end

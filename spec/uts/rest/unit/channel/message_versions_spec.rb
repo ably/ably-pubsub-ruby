@@ -4,16 +4,13 @@
 #
 # Spec points: RSL14, RSL14a, RSL14a1, RSL14b, RSL14c
 #
-# ably-ruby does not implement RestChannel#getMessageVersions, so every test here is
-# translated against the API RSL14 describes, as Channel#get_message_versions, and gated
-# as a deviation.
+# RestChannel#getMessageVersions is Channel#get_message_versions.
 
 require 'uts/uts_helper'
 
 RSpec.describe 'UTS rest/unit/channel/message_versions' do
   # UTS: rest/unit/RSL14b/get-correct-endpoint-0
-  it 'RSL14b - getMessageVersions sends GET to correct endpoint',
-     deviation: 'RestChannel#getMessageVersions (RSL14) is not implemented' do
+  it 'RSL14b - getMessageVersions sends GET to correct endpoint' do
     channel_name = "test-RSL14b-#{random_id}"
     captured_requests = []
 
@@ -52,8 +49,7 @@ RSpec.describe 'UTS rest/unit/channel/message_versions' do
   end
 
   # UTS: rest/unit/RSL14c/returns-paginated-result-0
-  it 'RSL14c - getMessageVersions returns PaginatedResult of Messages',
-     deviation: 'RestChannel#getMessageVersions (RSL14) is not implemented' do
+  it 'RSL14c - getMessageVersions returns PaginatedResult of Messages' do
     channel_name = "test-RSL14c-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(
@@ -104,8 +100,7 @@ RSpec.describe 'UTS rest/unit/channel/message_versions' do
   end
 
   # UTS: rest/unit/RSL14a/params-as-querystring-0
-  it 'RSL14a - getMessageVersions passes params as querystring',
-     deviation: 'RestChannel#getMessageVersions (RSL14) is not implemented' do
+  it 'RSL14a - getMessageVersions passes params as querystring' do
     channel_name = "test-RSL14a-params-#{random_id}"
     captured_requests = []
 

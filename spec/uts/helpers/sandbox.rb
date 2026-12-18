@@ -102,7 +102,7 @@ module UTS
     # +auth_url+) as options.
     def sandbox_rest_client(key = nil, **options)
       options = { key: key }.merge(options) if key
-      options = { log_level: :none }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
+      options = { log_level: Realtime.log_level }.merge(options) unless options.key?(:logger) || options.key?(:log_level)
       Ably::PubSub::Server.create_http_client({ endpoint: Sandbox.endpoint }.merge(options))
     end
 

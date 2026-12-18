@@ -12,76 +12,21 @@ require 'openssl'
 RSpec.describe 'UTS rest/integration/revoke_tokens' do
   revoke_tokens_unimplemented = 'RSA17: Auth#revoke_tokens is not implemented'
 
-  # The specifications' Realtime client, used here to observe a revocation. The library's
-  # realtime client runs on EventMachine, so the reactor runs on a background thread for
-  # the test and each AWAIT waits for an operation's deferrable.
-  def realtime_client(**options)
-    require 'eventmachine'
-    unless EM.reactor_running?
-      @reactor_thread = Thread.new { EM.run }
-      Thread.pass until EM.reactor_running?
-    end
-    on_reactor do
-      Ably::PubSub::Server.create_realtime_client({ endpoint: UTS::Sandbox.endpoint, log_level: :none }.merge(options))
-    end
-  end
-
-  # Runs the block on the reactor and returns its value.
-  def on_reactor(timeout: 15, &block)
-    await_realtime('reactor', timeout: timeout) do
-      EM::DefaultDeferrable.new.tap { |deferrable| deferrable.succeed(block.call) }
-    end
-  end
-
-  # AWAIT for a realtime operation: runs the block on the reactor and waits, on the wall
-  # clock, for the deferrable it returns.
-  def await_realtime(description, timeout: 15)
-    queue = Queue.new
-    EM.schedule do
-      deferrable = yield
-      deferrable.callback { |*args| queue << [:ok, args.first] }
-      deferrable.errback { |error| queue << [:error, error] }
-    rescue StandardError => e
-      queue << [:error, e]
-    end
-    result = queue.pop(timeout: timeout)
-    raise "Timed out after #{timeout}s waiting for #{description}" unless result
-
-    status, value = result
-    if status == :error
-      raise value if value.is_a?(Exception)
-
-      detail = value.respond_to?(:reason) && value.reason ? value.reason : value
-      raise "#{description} failed: #{detail.respond_to?(:message) ? detail.message : detail.inspect}"
-    end
-
-    value
-  end
-
-  after do
-    if @reactor_thread
-      EM.stop if EM.reactor_running?
-      @reactor_thread.join(5)
-    end
-  end
-
-  # AWAIT realtime_client.connection.once("connected"), failing with the connection's
-  # error reason when it does not connect.
+  # AWAIT realtime_client.connection.once("connected"): +connect+ blocks until the
+  # connection is CONNECTED, and raises the connection's error if it isn't.
   def await_connected(realtime)
-    await_realtime('connected') { realtime.connection.connect }
-  rescue RuntimeError
-    raise "Realtime connection failed: #{on_reactor { realtime.connection.error_reason }&.message}"
+    realtime.connection.connect(timeout: 15)
   end
 
   # The specification's +realtime_client.connection.once("disconnected")+, registered
   # now; +pop+ the returned queue to await the state change.
   def once_disconnected(realtime)
     queue = Queue.new
-    on_reactor { realtime.connection.once(:disconnected) { |state_change| queue << state_change } }
+    realtime.connection.once(:disconnected) { |state_change| queue << state_change }
     queue
   end
 
-  def await_state_change(queue, description, timeout: 15)
+  def pop_state_change(queue, description, timeout: 15)
     queue.pop(timeout: timeout) || raise("Timed out after #{timeout}s waiting for #{description}")
   end
 
@@ -99,7 +44,7 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last,
                        ttl: 3_600_000, client_id: client_id, client_type: UTS::SDK_CLIENT_TYPE)
 
-    realtime = realtime_client(token: jwt, use_binary_protocol: false)
+    realtime = sandbox_realtime_client(token: jwt, use_binary_protocol: false)
     await_connected(realtime)
 
     disconnected = once_disconnected(realtime)
@@ -119,7 +64,7 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     expect(success.issued_before).to be_a(Time)
     expect(success.applies_at).to be_a(Time)
 
-    state_change = await_state_change(disconnected, 'disconnected')
+    state_change = pop_state_change(disconnected, 'disconnected')
     expect(state_change.reason.code).to eq(40141)
   end
 
@@ -171,7 +116,7 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     jwt = generate_jwt(key_name: revocable_key.split(':').first, key_secret: revocable_key.split(':').last,
                        ttl: 3_600_000, client_id: client_id, client_type: UTS::SDK_CLIENT_TYPE)
 
-    realtime = realtime_client(token: jwt, use_binary_protocol: false)
+    realtime = sandbox_realtime_client(token: jwt, use_binary_protocol: false)
     await_connected(realtime)
 
     disconnected = once_disconnected(realtime)
@@ -199,7 +144,7 @@ RSpec.describe 'UTS rest/integration/revoke_tokens' do
     expect(failure.error).to be_a(Ably::Models::ErrorInfo)
     expect(failure.error.status_code).to eq(400)
 
-    state_change = await_state_change(disconnected, 'disconnected')
+    state_change = pop_state_change(disconnected, 'disconnected')
     expect(state_change.reason.code).to eq(40141)
   end
 end

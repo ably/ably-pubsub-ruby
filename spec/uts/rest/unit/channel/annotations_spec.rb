@@ -5,18 +5,15 @@
 # Spec points: RSL10, RSAN1, RSAN1a, RSAN1a2, RSAN1a3, RSAN1c, RSAN1c1, RSAN1c2, RSAN1c3,
 # RSAN1c4, RSAN1c5, RSAN1c6, RSAN2, RSAN2a, RSAN3, RSAN3a, RSAN3b, RSAN3c
 #
-# ably-ruby implements neither RestChannel#annotations nor RestAnnotations, so every test
-# here is translated against the API RSL10 and RSAN describe, as Channel#annotations and
-# Ably::PubSub::Http::Annotations, and gated as a deviation. An annotation is written as
-# a Hash, which RSAN1a2 allows ("any language-idiomatic representation").
+# RestChannel#annotations is Channel#annotations, an Ably::PubSub::Http::Annotations. An
+# annotation is written as a Hash, which RSAN1a2 allows ("any language-idiomatic
+# representation").
 
 require 'uts/uts_helper'
 
 RSpec.describe 'UTS rest/unit/channel/annotations' do
-  not_implemented = 'RestChannel#annotations and RestAnnotations (RSL10, RSAN1-RSAN3) are not implemented'
-
   # UTS: rest/unit/RSL10/annotations-attribute-type-0
-  it 'RSL10 - channel.annotations returns RestAnnotations', deviation: not_implemented do
+  it 'RSL10 - channel.annotations returns RestAnnotations' do
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
       on_request: ->(req) { req.respond_with(200, {}) }
@@ -28,8 +25,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN1c6/publish-post-annotation-create-0
-  it 'RSAN1c6, RSAN1c1, RSAN1c2 - publish sends POST with ANNOTATION_CREATE to correct endpoint',
-     deviation: not_implemented do
+  it 'RSAN1c6, RSAN1c1, RSAN1c2 - publish sends POST with ANNOTATION_CREATE to correct endpoint' do
     channel_name = "test-RSAN1-publish-#{random_id}"
     captured_requests = []
 
@@ -65,7 +61,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN1a3/publish-type-required-0
-  it 'RSAN1a3 - publish validates type is required', deviation: not_implemented do
+  it 'RSAN1a3 - publish validates type is required' do
     channel_name = "test-RSAN1a3-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(
@@ -81,7 +77,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN1c3/annotation-data-encoded-0
-  it 'RSAN1c3 - annotation data encoded per RSL4', deviation: not_implemented do
+  it 'RSAN1c3 - annotation data encoded per RSL4' do
     channel_name = "test-RSAN1c3-#{random_id}"
     captured_requests = []
 
@@ -110,7 +106,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN1c4/idempotent-id-generated-0
-  it 'RSAN1c4 - idempotent ID generated when enabled', deviation: not_implemented do
+  it 'RSAN1c4 - idempotent ID generated when enabled' do
     channel_name = "test-RSAN1c4-enabled-#{random_id}"
     captured_requests = []
 
@@ -141,14 +137,15 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
     parts = annotation_id.split(':')
     expect(parts.length).to eq(2)
     # NOTE: RSAN1c4 names no base64 alphabet; the specification asks for the URL-safe one.
-    # See the RSL1k1 message-id-format spec error in the deviations.
+    # See the RSL1k1 message-id-format spec error in the deviations. ably-ruby generates
+    # annotation ids with the URL-safe alphabet, so this holds every time.
     expect(parts[0]).to match(/\A[A-Za-z0-9_-]+\z/)
     expect(parts[0].length).to be >= 12 # At least 9 bytes base64 encoded
     expect(parts[1]).to eq('0')
   end
 
   # UTS: rest/unit/RSAN1c4/idempotent-id-not-generated-1
-  it 'RSAN1c4 - idempotent ID not generated when disabled', deviation: not_implemented do
+  it 'RSAN1c4 - idempotent ID not generated when disabled' do
     channel_name = "test-RSAN1c4-disabled-#{random_id}"
     captured_requests = []
 
@@ -176,7 +173,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN2a/delete-post-annotation-delete-0
-  it 'RSAN2a - delete sends POST with ANNOTATION_DELETE', deviation: not_implemented do
+  it 'RSAN2a - delete sends POST with ANNOTATION_DELETE' do
     channel_name = "test-RSAN2-delete-#{random_id}"
     captured_requests = []
 
@@ -210,7 +207,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN3b/get-sends-get-0
-  it 'RSAN3b - get sends GET to correct endpoint', deviation: not_implemented do
+  it 'RSAN3b - get sends GET to correct endpoint' do
     channel_name = "test-RSAN3-get-#{random_id}"
     captured_requests = []
 
@@ -245,7 +242,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN3c/get-returns-paginated-result-0
-  it 'RSAN3c - get returns PaginatedResult of Annotations', deviation: not_implemented do
+  it 'RSAN3c - get returns PaginatedResult of Annotations' do
     channel_name = "test-RSAN3c-#{random_id}"
 
     mock_http = UTS::MockHttpClient.new(
@@ -306,7 +303,7 @@ RSpec.describe 'UTS rest/unit/channel/annotations' do
   end
 
   # UTS: rest/unit/RSAN3b/get-params-querystring-1
-  it 'RSAN3b - get passes params as querystring', deviation: not_implemented do
+  it 'RSAN3b - get passes params as querystring' do
     channel_name = "test-RSAN3b-params-#{random_id}"
     captured_requests = []
 

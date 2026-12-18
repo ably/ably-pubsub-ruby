@@ -8,8 +8,8 @@ module Ably
   # (+module Ably::PubSub::Http+) need it to exist already, so it is required first.
   module PubSub
     # The realtime client is loaded on first reference rather than with the rest of the
-    # library. It brings in EventMachine, the websocket transport and em-http-request, which
-    # an application using only the HTTP client never needs to load (see issue #468).
+    # library. It brings in the websocket transport and websocket-driver, which an
+    # application using only the HTTP client never needs to load (see issue #468).
     autoload :Realtime, 'ably/pubsub/realtime'
 
     # Whether the realtime client has been loaded. Unlike +defined?(Ably::PubSub::Realtime::Client)+,

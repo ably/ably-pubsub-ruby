@@ -5,9 +5,8 @@
 # Spec points: TM9, TM9a, TM9b, TM9c, TM9d, TM9d1-TM9d4, TM9e, TM9f, TM9f1-TM9f5, TM9g,
 # TM9g1-TM9g4
 #
-# ably-ruby implements neither MESSAGE_PATCH nor Message.applyPatch. The tests are written
-# against the API the specification describes, under the names ably-ruby would give it:
-# Message.apply_patch(message, patch), Message#patches and Message::ACTION.MessagePatch.
+# Message.applyPatch is Message.apply_patch(message, patch); MESSAGE_PATCH is
+# Message::ACTION.MessagePatch, and a message's patches are Message#patches.
 # fromEncoded is Message.from_encoded and toJson is #as_json. An ErrorInfo's statusCode is
 # #status. In Ruby binary data and text are both Strings, told apart by their encoding: a
 # String the specification calls Binary is ASCII-8BIT, and one it calls String is UTF-8.
@@ -62,8 +61,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f3/apply-to-decoded-data-0
-  it 'TM9d, TM9f3, TM9g1 - applies operations to decoded JSON data',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9d, TM9f3, TM9g1 - applies operations to decoded JSON data' do
     message = decode(
       'name' => 'reply',
       'data' => '{"content":[{"type":"text","text":"Hel"}],"meta":{"kept":true}}',
@@ -102,8 +100,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9d/keeps-message-fields-0
-  it 'TM9d - keeps the message\'s fields other than data, extras and version',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9d - keeps the message\'s fields other than data, extras and version' do
     message = decode('clientId' => 'author', 'connectionId' => 'c1', 'data' => 'Hel')
     patch = decode_patch(
       { 'data' => [{ 'op' => 'append', 'data' => 'lo' }] },
@@ -120,8 +117,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9c/message-not-mutated-0
-  it 'TM9c - does not mutate the message',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9c - does not mutate the message' do
     message = decode(
       'action' => 0, # MESSAGE_CREATE
       'data' => '{"a":{"text":"x"},"b":{"unchanged":true},"list":[1]}',
@@ -149,8 +145,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f5/apply-to-json-text-0
-  it 'TM9f5 - applies operations to JSON text',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f5 - applies operations to JSON text' do
     text = '{ "content" : [ {"text":"Hel"} ], "n": 1.0 }'
     message = decode('data' => text)
     patch = decode_patch(
@@ -173,8 +168,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f3/path-on-binary-rejected-0
-  it 'TM9f3 - a path operation on binary data cannot be applied',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f3 - a path operation on binary data cannot be applied' do
     text = '{ "content" : [ {"text":"Hel"} ] }'
     message = decode('data' => Base64.strict_encode64(text), 'encoding' => 'base64')
     patch = decode_patch(
@@ -185,8 +179,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f5/remove-from-json-text-0
-  it 'TM9f5, TM9f3g - removes members and elements from JSON text',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f5, TM9f3g - removes members and elements from JSON text' do
     patch = decode_patch(
       'data' => [
         { 'op' => 'remove', 'path' => '/a/1' },
@@ -213,8 +206,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f5/escaped-member-name-0
-  it 'TM9f5, TM9f3a - escaped member names are matched by their value',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f5, TM9f3a - escaped member names are matched by their value' do
     message = decode('data' => '{"a\\u0062":"x","c/d":"y"}')
     patch = decode_patch(
       'data' => [
@@ -230,8 +222,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f5/json-string-escaping-0
-  it 'TM9f5, TM9f5d - strings written into JSON text are escaped',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f5, TM9f5d - strings written into JSON text are escaped' do
     message = decode('data' => '{"t":""}')
     patch = decode_patch(
       'data' => [
@@ -247,8 +238,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f2/apply-to-whole-data-0
-  it 'TM9f2 - applies operations to the whole of data',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f2 - applies operations to the whole of data' do
     append = decode_patch('data' => [{ 'op' => 'append', 'data' => ' world' }])
 
     # TM9f2c — string
@@ -306,8 +296,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f2d/append-whole-non-string-0
-  it 'TM9f2d - rejects whole-data operations that cannot be applied',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f2d - rejects whole-data operations that cannot be applied' do
     message = decode('data' => '{"a":1}', 'encoding' => 'json')
 
     append = decode_patch('data' => [{ 'op' => 'append', 'data' => 'x' }])
@@ -331,8 +320,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9e/atomic-rejection-0
-  it 'TM9e - rejects the whole patch if any operation is rejected',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9e - rejects the whole patch if any operation is rejected' do
     message = decode('data' => '{"a":"x"}', 'encoding' => 'json', 'extras' => { 'headers' => { 'h' => 'v' } })
     patch = decode_patch(
       'data' => [
@@ -349,8 +337,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f3/invalid-operations-rejected-0
-  it 'TM9f1, TM9f3 - rejects operations that cannot be applied',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f1, TM9f3 - rejects operations that cannot be applied' do
     cases = [
       # [data, operation]
       [{ 'a' => 1 }, { 'op' => 'append', 'path' => '/a', 'data' => 'x' }], # TM9f3f: not a string
@@ -392,8 +379,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9g1/remove-missing-header-0
-  it 'TM9g1 - rejects removing a header that does not exist',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9g1 - rejects removing a header that does not exist' do
     message = decode('data' => 'x')
     patch = decode_patch('extras' => { 'headers' => [{ 'op' => 'remove', 'key' => 'h' }] })
 
@@ -401,8 +387,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9g1/set-header-adds-extras-1
-  it 'TM9g1 - set header adds extras and headers when absent',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9g1 - set header adds extras and headers when absent' do
     message = decode('data' => 'x')
     patch = decode_patch('extras' => { 'headers' => [{ 'op' => 'set', 'key' => 'status', 'value' => 'done' }] })
 
@@ -410,8 +395,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9g2/user-claim-operations-0
-  it 'TM9d, TM9g2, TM9g4 - sets or removes the user claim, ignoring the patch\'s own extras',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9d, TM9g2, TM9g4 - sets or removes the user claim, ignoring the patch\'s own extras' do
     message = decode('data' => 'x', 'extras' => { 'headers' => { 'h' => 'v' }, 'userClaim' => 'moderator' })
 
     set = decode_patch(
@@ -434,8 +418,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9g3/privileged-remove-0
-  it 'TM9g3 - removes privileged extras',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9g3 - removes privileged extras' do
     message = decode('data' => 'x', 'extras' => { 'headers' => { 'h' => 'v' }, 'privileged' => { 'skipRule' => '*' } })
     patch = decode_patch(
       'extras' => {
@@ -448,8 +431,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9a/reject-non-patch-or-serial-0
-  it 'TM9a, TM9b - rejects a patch for another message, or a message that is not a patch',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9a, TM9b - rejects a patch for another message, or a message that is not a patch' do
     message = decode('data' => 'x')
 
     # TM9b
@@ -461,8 +443,7 @@ RSpec.describe 'UTS rest/unit/types/message_apply_patch' do
   end
 
   # UTS: rest/unit/TM9f4/reserved-member-name-0
-  it 'TM9f4 - sets a member named like a language-reserved key as an ordinary member',
-     deviation: 'MESSAGE_PATCH and Message.applyPatch are not implemented' do
+  it 'TM9f4 - sets a member named like a language-reserved key as an ordinary member' do
     message = decode('data' => '{}', 'encoding' => 'json')
     patch = decode_patch(
       'data' => [{ 'op' => 'set', 'path' => '/__proto__', 'data' => '{"polluted":true}', 'encoding' => 'json' }]

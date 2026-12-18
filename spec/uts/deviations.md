@@ -6,7 +6,27 @@ tests. The four headings are the ones `uts/docs/writing-derived-tests.md` asks f
 They appear in that order, even when a section has no entries. A `## Not applicable`
 section and a `## Candidate issues` list follow them.
 
-The tests are derived from ably/specification at `33505500` (main on 15 December 2026).
+The REST tests are derived from ably/specification at `33505500` (main on 15 December
+2026), and the realtime tests at `96c5bbfe` (main on 16 December 2026). The proxy tests of
+both tiers (`*/integration/proxy`) are derived at `96c5bbfe` too, and the three RSC18 tests
+in `rest/unit/rest_client.md` at `7e368041` (main on 17 December 2026), which fixed them
+(ably/specification#619).
+
+**The realtime tier runs against the threaded 3.0 client.** The tests were derived before the
+client existed and the client was then written to pass them, siding with the specification
+wherever it and 2.x differ. 567 realtime Test IDs in all, 31 of them proxy tests, every one
+derived. The realtime entries below are UTS Spec Errors (each checked against features.md at
+`96c5bbfe`), harness and sandbox gaps, and not-applicable points. The only realtime Failing Test shares its cause
+with a REST one (RSC1b, under Auth); there are no realtime Adapted Tests.
+
+**Realtime counts.** Unit tier: 493 examples, 31 pending: 23 gated `spec_error:`, 1 gated
+`deviation:`, 5 `not_applicable:` and 2 harness `skip`s. Four of the `not_applicable:` tests
+(RTN20) would also reach a harness `skip` if they ran.
+Integration tier: 102 examples, 31 of them proxy tests (the protocol-dependent ones run for
+both JSON and msgpack; the proxy tests run on JSON only), 16 pending: 4 gated `spec_error:`,
+8 harness `skip`s (no real vcdiff decoder) and 4 that skip where the sandbox delivers a
+patch as an update. Every proxy test runs. Every gated realtime test fails under
+`RUN_DEVIATIONS=1`; `not_applicable:` tests stay skipped.
 
 Test names below are UTS Test IDs (`rest/unit/...` or `rest/integration/...`, prefix
 dropped where the tier is clear), with the spec file under `spec/uts/rest/` that holds them.
@@ -15,10 +35,10 @@ wrong; one tagged `spec_error:` is derived from a specification that is itself w
 are skipped unless `RUN_DEVIATIONS` is set. "Adapted" means the test asserts ably-ruby's
 behaviour instead, with a `# DEVIATION:` comment at the site.
 
-**Counts.** Unit tier: 530 examples (11 of them harness tests), 187 gated and 15 not
-applicable; all 187 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 122
-examples, 36 pending: 34 gated and 2 `skip` (the two `push_channels` tests).
-599 Test IDs in all.
+**Counts.** Unit tier: 531 examples (11 of them harness tests), 135 gated and 15 not
+applicable; all 135 gated tests fail under `RUN_DEVIATIONS=1`. Integration tier: 130
+examples, 8 of them proxy tests, 17 pending: 15 gated and 2 `skip` (the two `push_channels`
+tests). 608 Test IDs in all, 8 of them proxy tests.
 
 **Token auth and the server package.** Every client the `ably-pubsub-server` package builds
 declares the server side, and Ably refuses a declared server on any token that isn't a JWT
@@ -40,8 +60,11 @@ so the integration tests' JWTs carry the claim. See
 ### Token-auth tests assume a client that doesn't declare the server side
 
 - **Raised as:** ably/specification#617.
-- **Spec points:** RSL1m4 (`integration/publish.md`), RSA8 (`integration/auth.md`), and the
-  realtime setup of RSA17g/RSA17c (`integration/revoke_tokens.md`).
+- **Spec points:** RSL1m4 (`integration/publish.md`), RSA8 (`integration/auth.md`), the
+  realtime setup of RSA17g/RSA17c (`integration/revoke_tokens.md`), and in the proxy tests
+  RSL1k4 (`integration/proxy/rest_fallback.md`), RSC10 (`realtime/integration/proxy/rest_faults.md`),
+  RTN14b (`realtime/integration/proxy/connection_open_failures.md`) and RTN15h1
+  (`realtime/integration/proxy/connection_resume.md`).
 - **UTS says:** a client on an Ably Token from `requestToken()`, or on a JWT with no client-type
   claim, publishes, reads and connects like any other.
 - **What's wrong:** every client here comes from `Ably::PubSub::Server.create_http_client` /
@@ -62,10 +85,63 @@ so the integration tests' JWTs carry the claim. See
   pass, getting 40012 and 40160 as specified; the RSA17 realtime connection succeeds, and
   those two stay gated as unimplemented. `RSA8/token-auth-native-1` and
   `RSA8/auth-callback-token-request-2` keep their Ably Tokens and pass only on channel status.
+- **Proxy tests:** `rest/proxy/RSL1k4/idempotent-retry-dedup-0`,
+  `realtime/proxy/RSC10/token-renewal-on-401-0` and
+  `realtime/proxy/RTN14b/token-error-renew-reconnect-0` get their token from an inner client's
+  `requestToken()`. Each uses `jwt_auth_callback` instead, which signs a JWT carrying the
+  claim; the tests are about renewal and retries, not the token request.
+  `realtime/proxy/RTN15h1/token-error-nonrenewable-failed-0` connects on a bare `token:` from
+  `requestToken()`; it gets a bare JWT with the claim, so the client still has no means to
+  renew it. Each site carries a `# NOTE:`, and all four pass. `realtime/proxy/RSC15m/http-503-no-fallback-0`
+  and the `/time` tests in `rest_fallback_spec.rb` keep `requestToken()`: their token never
+  reaches the sandbox.
 - **SDK follow-ups (not test failures):** the SDK can't issue a token its own server clients
   accept (`request_token` and `create_token_request` make Ably Tokens, and there's no JWT
   helper); a server client on token auth is built without warning and fails on first use;
   and `UPDATING.md` offers `create_http_client(token: 'token')` with no caveat.
+
+### Proxy tests give the client `key:` over a connection without TLS (not gated)
+
+- **Raised as:** ably/specification#624.
+- **Spec points:** RSA1, RSC18; the tests are RTN14a, RTN14c, RTN14d and RTN14g
+  (`realtime/integration/proxy/connection_open_failures.md`) and MPD4
+  (`realtime/integration/proxy/message_patch_decoding.md`). `uts/docs/proxy.md` gives the
+  same options to every proxy test.
+- **UTS says:** the client under test has `key: api_key` and `tls: false`, since the proxy
+  speaks plain HTTP and WebSocket to the client.
+- **features.md says:** RSA1: "Any attempt to use Basic Auth over HTTP without TLS will result
+  in an error"; RSC18: "Basic Auth over HTTP will result in an error as private keys cannot be
+  submitted over an insecure connection". ably-ruby fails the connection with 40103/401 before
+  opening it, so the tests can't run as written. Most proxy tests already use an
+  `authCallback`, and `rest_faults.md` says why.
+- **Tests:** all five use `jwt_auth_callback` in place of the key, with a `# NOTE:` at the site,
+  and pass. None of them is about authentication, and none asserts on the `key` query param.
+
+### Proxy tests: waits that can return early, and a placeholder uts-proxy lacks (not gated)
+
+All of these pass as derived; each site carries a `# NOTE:`. The first three are raised as
+ably/specification#625.
+
+- `realtime/proxy/RTL13a/unsolicited-detach-reattach-0` (`channel_faults_spec.rb`): after
+  injecting DETACHED the UTS waits for `channel.state == attached`, but the channel is still
+  ATTACHED when the wait starts, so it returns at once. The test first waits for the recorded
+  ATTACHING then ATTACHED (RTL13a), then for the state.
+- `realtime/proxy/RTN16d/recovery-preserves-connid-0` (`connection_resume_spec.rb`): after
+  forcing the first transport closed, the UTS closes client 1 "without allowing it to
+  reconnect", but RTN15a reconnects at once. It passes because the close arrives while the
+  new transport is still opening, and an unopened attempt is abandoned without a CLOSE. If
+  that transport won, the client would send CLOSE (RTN12f) and the server would discard the
+  connection the test then recovers. A `refuse_connection` rule on the second `ws_connect`
+  would make it deterministic.
+- `realtime/proxy/RTN19a/unacked-resent-on-resume-0` (`connection_resume_spec.rb`): the
+  `AWAIT_STATE connected` right after `trigger_action(close)` can return before the client
+  has seen the close. The later wait for the publish to complete covers it.
+- `realtime/proxy/RTN14h/resume-after-ttl-expiry-0` (`connection_resume_spec.rb`): the rule
+  replaces CONNECTED with `connectionKey: "__PASSTHROUGH__"`, which uts-proxy has no
+  placeholder for (v0.3.0 and main send a `replace` message verbatim). The client's key is
+  that literal string, so the resume after SUSPENDED fails as an invalid key rather than an
+  expired one. The client-side RTN14h behaviour is still tested. Raised in
+  ably/specification#552 and as item 6 of #561 (both open).
 
 ### RSA10j fixture answers the authUrl with a channel body
 
@@ -162,11 +238,12 @@ so the integration tests' JWTs carry the claim. See
 - **UTS says:** the id's base matches `[A-Za-z0-9_-]+`.
 - **features.md says:** RSL1k1 and RSAN1c4 require only "base64-encoding a sequence of at
   least 9 bytes", with no alphabet.
-- **SDK:** `SecureRandom.base64(9)`, the standard alphabet, so roughly a third of ids
-  contain `+` or `/` and fail at random.
+- **SDK:** message ids use `SecureRandom.base64(9)`, the standard alphabet, so roughly a
+  third of them contain `+` or `/` and fail at random. Annotation ids use
+  `SecureRandom.urlsafe_base64(9)`, which features.md equally allows.
 - **Tests:** `message-id-format-1` gated `spec_error:`; it pins `SecureRandom.random_bytes`
   to bytes whose standard encoding is `++++…` so the failure is deterministic under
-  `RUN_DEVIATIONS`. The RSAN1c4 test is already gated by the missing annotations API and
+  `RUN_DEVIATIONS`. The RSAN1c4 test passes ungated, since annotation ids are URL-safe, and
   carries a NOTE.
 
 ### Single-message publish body asserted to be an array (not gated)
@@ -192,24 +269,6 @@ so the integration tests' JWTs carry the claim. See
   (`ably-pubsub-python`). The pattern should be `ably-[a-z-]+/...`, or check for any
   `name/semver` entry.
 - **Tests:** gated `spec_error:`.
-
-### RSC18 tests the Basic Auth refusal through `time()`, which never uses Basic Auth
-
-- **Raised as:** ably/specification#614.
-- **Spec points:** RSC18, RSA1, RSC16. Test: `RSC18/basic-auth-over-http-rejected-1`
-  (`unit/rest_client_spec.rb`).
-- **UTS says:** a key client with `tls: false` calling `time()` gets an error mentioning
-  "insecure" or "TLS", with no request sent.
-- **features.md says:** RSA1 and RSC18: using Basic Auth over HTTP results in an error.
-  Neither requires the constructor to fail. `time()` needs no auth (RSC16, and `time.md`'s
-  own `no-auth-required-2`), so nothing obliges an error. The test should call an
-  authenticated endpoint, such as `channels.get("x").history()`.
-- **SDK:** sends `/time` over HTTP with no `Authorization` header, so the key never goes
-  out, and raises `InsecureRequest` ("Cannot use Basic Auth over non-TLS connections",
-  `Auth#auth_header`, auth.rb:592) on the first request that authenticates.
-- **Tests:** gated `spec_error:`. The section's id-less "Additional Test" (token auth over
-  HTTP allowed) sits in the same `it` after the failing assertion, so while the gate is on
-  it doesn't run either.
 
 ### Spec points mislabelled in two type specs (not gated)
 
@@ -247,6 +306,171 @@ no Test ID, so it isn't derived.
 - **UTS says:** `next()` on the last page may return null or an empty page (or throw).
 - **features.md says:** TG4: "If there are no further pages, then `null` is returned".
 - **Tests:** derived as written. ably-ruby's `next` returns nil there, so it passes either way.
+
+### Realtime: the client is asserted DISCONNECTED while the mock lets it reconnect
+
+- **Spec points:** RTN15a, RTN15h3, RTL3d.
+- **UTS says:** after `simulate_disconnect()` (or a closed transport), with a mock that
+  still accepts connections, the client is DISCONNECTED and nothing else happens: no
+  channel state change, no DETACH sent, no reattach, no attempt reaching a swapped handler.
+- **features.md says:** RTN15a/RTN15h3 reconnect at once after a CONNECTED transport
+  closes, and on CONNECTED RTL3d reattaches ATTACHED and SUSPENDED channels. The assertion
+  can only hold if it reads state before that reconnect, which no test can arrange.
+- **Tests:** `unit/RTL3e/disconnected-attached-noop-0` (`unit/channels/channel_connection_state_spec.rb`),
+  `unit/RTL5l/detach-attached-when-disconnected-1` (`unit/channels/channel_detach_spec.rb`),
+  `unit/RTL13c/retry-cancelled-disconnected-0` (`unit/channels/channel_server_initiated_detach_spec.rb`),
+  `unit/RTN17i/prefer-primary-domain-0` (`unit/connection/fallback_hosts_spec.rb`). Gated `spec_error:`.
+  `unit/RTL6c2/queued-when-disconnected-1` has the same cause but is a harness `skip` (below).
+- **Raised as:** ably/specification#579
+  (RTL3e-0, RTL5l-1, RTL13c-0) and ably/specification#574
+  (RTN17i-0).
+
+### Realtime: the setup can never reach the state the test waits for
+
+- `unit/RTN14f/suspended-retries-indefinitely-0` (`unit/connection/connection_open_failures_spec.rb`):
+  awaits SUSPENDED but never advances past the 120 s connectionStateTtl (RTN14e), and the
+  third attempt succeeds.
+- `unit/RTN16g3/recovery-key-null-inactive-0` (`unit/connection/connection_recovery_spec.rb`):
+  the second mock's handler tests a counter only the first mock increments, so every
+  attempt succeeds.
+- `unit/RTN25/error-reason-cleared-on-connect-4` (`unit/connection/error_reason_spec.rb`):
+  no `fallbackHosts: []`, so after the refused first attempt RTN17f/RTN17j send the second
+  to a fallback host, which succeeds; the client is never DISCONNECTED. (Its null
+  `errorReason` after reconnecting goes beyond RTN25, which names no point that clears it
+  but RTN11d. 3.0 clears it on a CONNECTED without an error anyway, as ably-js does and as
+  the proxy tests RTN15b-0 and RTN15h3-0 expect.)
+- `unit/RTB1/suspended-channel-retry-delay-1` (`unit/connection/backoff_jitter_spec.rb`):
+  triggers the reattach with a channel ERROR, which RTL14 makes FAILED; only DETACHED
+  reattaches (RTL13a).
+- `unit/RTP16c/presence-errors-other-states-0` (`unit/presence/realtime_presence_enter_spec.rb`):
+  answers ATTACH with DETACHED while ATTACHING and asserts DETACHED; RTL13b says SUSPENDED.
+- `unit/RTN14c/connection-timeout-0` and `unit/RTN14d/retry-recoverable-failure-0`
+  (`unit/connection/connection_open_failures_spec.rb`): default options, so the timed-out or
+  refused attempt goes straight on to a fallback host (RTN17f, RTN17j) and the client is
+  never left DISCONNECTED as the tests expect. They need `fallbackHosts: []`, as
+  ably/specification#573 proposes for RTN20b.
+- `unit/RTB1/disconnected-retry-delay-0` (`unit/connection/backoff_jitter_spec.rb`):
+  starts the cycle by dropping a CONNECTED transport, which reconnects at once (RTN15a, and
+  `connection_failures`' `RTN15a/unexpected-transport-disconnect-0` waits for that
+  DISCONNECTED) with no RTB1 delay, yet takes that DISCONNECTED as retry 1 and asserts its
+  `retryIn` is 0.8–1.0 × `disconnectedRetryTimeout`.
+- All gated `spec_error:`.
+- **Raised as:** ably/specification#570 (RTN14f-0),
+  ably/specification#621 (RTN16g3-0, RTN25-4,
+  RTB1-1), ably/specification#592 (RTP16c-0).
+  Not yet raised: RTN14c-0 and RTN14d-0 (candidate: extend
+  ably/specification#573) and RTB1-0.
+
+### Realtime: token renewal asserted for clients on basic auth
+
+- **Spec points:** RSA4, RSA4a2, RTN14b, RTN15h.
+- **UTS says:** a client built with only `key` counts `token_request_count == 2` ("initial +
+  renewal") after a token error, or, in `RTN15h1`, ends with `errorReason.code == 40142`.
+- **features.md says:** under RSA4 a key-only client uses basic auth and requests no initial
+  token. RSA4a2: a client with no means to renew fails with 40171.
+- **Tests:** `unit/RTN15h1/token-error-no-renew-0`, `unit/RTN15h2/token-error-renew-success-0`,
+  `unit/RTN15c5/token-error-during-resume-0` (`unit/connection/connection_failures_spec.rb`),
+  `unit/RTN14b/token-error-with-renewal-0` (`unit/connection/connection_open_failures_spec.rb`).
+  Gated `spec_error:`.
+- **Raised as:** ably/specification#507 (RTN15h1-0)
+  and ably/specification#546 (RTN15h2-0,
+  RTN15c5-0, RTN14b-0).
+
+### Realtime: mocks used outside their interface
+
+- `unit/RTN14b/token-renewal-fails-1` (`unit/connection/connection_open_failures_spec.rb`):
+  calls `conn.send_to_client(ERROR)` without `respond_with_success()`; mock_websocket.md
+  gives an unanswered PendingConnection no way to send, so the client never hears it.
+- `unit/RTN17e/http-uses-same-fallback-0` (`unit/connection/fallback_hosts_spec.rb`): the mock
+  HTTP client answers the connectivity check with `{}`, not "yes", so under RTN17j the
+  client mustn't move on to a fallback host.
+- Gated `spec_error:`. Not gated, handled with a `# NOTE:`: `RTN15h3` reads
+  `mock_ws.events[1].url` (that event is a CONNECTION_SUCCESS); `RTN16f`/`RTN16j` filter on
+  an undefined "ws_frame" event type; `RTL5l-1` calls `conn.respond_with_connected()` and
+  assigns `mock_ws.active_connection`; `RTN17f` passes a String to `respond_with_error`.
+- **Raised as:** ably/specification#546
+  (RTN14b-1) and ably/specification#574 (RTN17e-0).
+
+### Realtime: the ACK's `res` is an object, not an array
+
+- **Spec point:** TR4s.
+- **UTS says:** the ACK for a message operation sends `res: { "serials": [...] }`.
+- **features.md says:** TR4s makes `res` an Array of PublishResult, as channel_publish.md's
+  own ACKs (`res: [PublishResult(...)]`) are.
+- **Tests:** `unit/RTL32d/ack-returns-result-0` (`unit/channels/channel_update_delete_message_spec.rb`)
+  and `unit/RTL32b1/patch-message-action-0` (`unit/channels/channel_patch_message_spec.rb`)
+  read the result; the other update, delete, append and patch tests send the same ACK
+  without reading it. None is gated: ably-ruby reads a lone object as the first message's
+  result, so all of them pass as written. Each carries a `# NOTE:`.
+- **Raised as:** ably/specification#622.
+
+### Realtime: a missing vcdiff plugin is asserted to fail the channel with 40019
+
+- **Spec points:** PC3, RTL18.
+- **UTS says:** with no vcdiff plugin, a delta message sends the channel to FAILED with 40019.
+- **features.md says:** 40019 is defined only for a missing Objects plugin (RSL16b, RTL27b).
+  A delta that can't be decoded takes the RTL18 recovery: log 40018, discard, reattach.
+- **Tests:** `unit/PC3/no-plugin-fails-1` (`unit/channels/channel_delta_decoding_spec.rb`) and
+  `integration/PC3/no-plugin-causes-failed-2` (`integration/delta_decoding_spec.rb`). Gated
+  `spec_error:`.
+- **Raised as:** ably/specification#581, which
+  argues the opposite: that FAILED with 40019 is right and features.md should say so. If it
+  lands that way these gates come off and the client must change.
+
+### Realtime: auth assertions features.md doesn't support
+
+- `unit/RSA4c3/callback-error-connected-stays-0` (`unit/auth/auth_callback_errors_spec.rb`):
+  asserts `errorReason` stays null after a failed reauth while CONNECTED, citing RSA4c1 as
+  removed (specification#466). features.md at `96c5bbfe` still has RSA4c1, which sets the
+  80019 ErrorInfo as `errorReason`, and `RSA4c3/callback-error-stays-connected-0` in
+  `connection_auth` asserts exactly that.
+- `unit/RTC8c/authorize-disconnected-initiates-connection-0` (`unit/auth/realtime_authorize_spec.rb`):
+  titled DISCONNECTED but starts from INITIALIZED, which RTC8c (DISCONNECTED, SUSPENDED,
+  FAILED, CLOSED) doesn't cover. Not gated: ably-ruby connects from INITIALIZED too, so it
+  passes; it and the integration `RTC8c/authorize-initiates-connection-0`, which has the
+  same gap, carry a `# NOTE:`.
+- `RSA4c3-0` is gated `spec_error:`.
+- **Raised as:** ably/specification#466 (RSA4c3-0)
+  and ably/specification#576 (RTC8c-0).
+
+### Realtime: presence tests that need a client ID RTP15f forbids
+
+- **Spec points:** RTP15f, RTP8j, RSA7c.
+- `unit/RTP15c/enterclient-no-side-effects-0`: needs one client on which both `enter()` and
+  `enterClient("other-user")` succeed. RSA7c refuses `"*"` in ClientOptions, RTP8j makes
+  `enter()` fail with `"*"` or no client ID (the same file's
+  `enter-wildcard-clientid-errors-1` asserts it), and a concrete client ID fails RTP15f.
+- `unit/RTP17g/reentry-publishes-enter-with-data-0`: client ID `"admin"` calls
+  `enterClient("alice")` and `enterClient("bob")`, which RTP15f requires to fail.
+- Gated `spec_error:` (`unit/presence/realtime_presence_enter_spec.rb`,
+  `unit/presence/realtime_presence_reentry_spec.rb`). Not gated: `RTP19/stale-sync-removes-from-residuals-4`
+  expects a stale SYNC message to count as seen, where RTP2a discards stale messages
+  "without taking any action"; 3.0 behaves as the test expects, as 2.x did.
+- **Raised as:** ably/specification#507
+  (RTP15c-0, RTP17g-0).
+
+### Realtime: a presence map test asserts the value a newer message replaced
+
+- **Spec point:** RTP2b2.
+- **UTS says:** after putting msgSerial 5, then a stale 3, then a newer 7, the map holds
+  `"first"` (msgSerial 5).
+- **features.md says:** the newer message replaces the member (RTP2a, RTP2b2); the test's
+  own next assertion expects `"newer"`. Both assertions come after all three puts.
+- **Tests:** `unit/RTP2b2/newness-by-msgserial-index-0` (`unit/presence/presence_map_spec.rb`).
+  Gated `spec_error:`.
+- **Raised as:** ably/specification#591.
+
+### Realtime: token requests from the server package (extends the first entry)
+
+- `integration/RSA9a/token-request-server-accepted-0` and
+  `integration/RSA9/token-request-with-clientid-0` (`integration/auth/token_request_spec.rb`)
+  connect on a token from `createTokenRequest`. Verified against the sandbox with the 2.x
+  client: the server package's realtime connection is refused 40167 on it. A JWT can't stand
+  in, since the TokenRequest is what they test. Gated `spec_error:`. The realtime JWTs in
+  `integration/auth_spec.rb` and `integration/auth/token_renewal_spec.rb` carry the claim, as
+  the REST ones do.
+- **Raised as:** ably/specification#617 covers
+  the REST tests; extending it to these two is not yet posted.
 
 ## Failing Tests
 
@@ -293,55 +517,6 @@ unless noted.
   `integration/revoke_tokens_spec.rb` (NameError). In `RSA17g/revoke-token-prevents-use-0`
   and `RSA17c/mixed-success-failure-0` the realtime connection on a JWT carrying the
   client-type claim succeeds first (see UTS Spec Errors).
-- **Status:** open (unimplemented).
-
-#### Message read, versions, patch and annotation APIs
-
-- **Spec points:** RSL11, RSL14, RSL15 (patch), RSL15g, RSL15h, MPD3, TM5, TM2v, MPA2, MPD2,
-  MPD4, MPH2, MPU2, MPP2, TM9; RSL10, RSAN1–RSAN3, TM2u, TM8a, TAN1, TAN2.
-- **SDK:** `Ably::PubSub::Http::Channel` has `update_message`, `delete_message` and
-  `append_message` and none of the following. `Message::ACTION`
-  (`core/lib/ably/models/message.rb`) stops at `MESSAGE_APPEND` (5), so `ACTION[6]` raises
-  KeyError. Message has no `patches` or `annotations`, and there are no `MessagePatches`,
-  `MessagePatch*Operation`, `MessageAnnotations` or `Annotation` types, and no
-  `Message.apply_patch`.
-- **Tests, by feature:**
-  - `getMessage` → `Channel#get_message(serial)`: all 4 in `unit/channel/get_message_spec.rb`;
-    integration `RSL11/get-message-by-serial-0`, `RSL15/update-message-0` and
-    `RSL15/delete-message-1` (the update/delete tests check their result through
-    `getMessage`).
-  - `getMessageVersions` → `Channel#get_message_versions(serial, params)`: all 3 in
-    `unit/channel/message_versions_spec.rb`; integration `RSL14/get-message-versions-0`.
-  - `patchMessage` → `Channel#patch_message(message)` (integration:
-    `patch_message(Message(serial:, patches: Ably::Models::MessagePatches.new(data:, extras:)), operation)`),
-    with `MessagePatches` and its operations as Hashes on `Message#patches`: all 6 in
-    `unit/channel/patch_message_spec.rb`; all 4 in `unit/types/message_patch_types_spec.rb`
-    (`Message::ACTION.MessagePatch`, `Message#patches`, `Ably::Models::MessagePatches`);
-    all 18 in `unit/types/message_apply_patch_spec.rb`
-    (`Ably::Models::Message.apply_patch(message, patch)`); integration
-    `patch-message-3`, `patch-values-round-trip-0`, `patch-json-text-4`,
-    `patch-encrypted-channel-rejected-0`.
-  - Annotations → `Channel#annotations` (`Ably::PubSub::Http::Annotations`) with `publish`,
-    `delete` and `get`, annotations written as Hashes (RSAN1a2 allows that) or
-    `Ably::Models::Annotation.new(type:, name:)` and read back as `Ably::Models::Annotation`:
-    all 10 in `unit/channel/annotations_spec.rb`; `TM2u/annotations-defaults-empty-0` and
-    `TAN2/annotation-attributes-and-action-0` in `unit/types/mutable_message_types_spec.rb`;
-    integration `annotation-lifecycle-0`, `get-annotations-paginated-0`.
-- **Integration notes:** all in `integration/mutable_messages_spec.rb`, 10 per protocol
-  (json and msgpack). `update_message`, `delete_message` and `append_message` succeed
-  on both protocols, so those parts of the tests are sound. The tests fail at the
-  missing methods.
-- **Status:** open (unimplemented).
-
-#### `Message#version` is a raw Hash, and nil when absent
-
-- **Spec points:** TM2s, TM2s1, TM2s2.
-- **SDK:** `Message#version` returns the wire Hash as received, with no `MessageVersion`
-  type, and nil when the wire has no `version`. It should initialize one from `serial` and
-  `timestamp`.
-- **Tests:** `TM2s/version-populated-from-wire-0`, `TM2s1/version-defaults-from-message-0`
-  (`unit/types/mutable_message_types_spec.rb`): NameError on `Ably::Models::MessageVersion`,
-  then nil.
 - **Status:** open (unimplemented).
 
 #### `PushChannel` and `LocalDevice`: the library doesn't receive push
@@ -470,7 +645,7 @@ unless noted.
   and inside automatic renewal.
 - **Root cause:** `Auth#authorize_with_token` calls `Auth#token_client_id_allowed?`, which
   compares against `client_id`, set by `Auth#configure_client_id` from the first token; it
-  raises there (auth.rb:705). `configure_client_id` enforces the same rule as a second
+  raises there (auth.rb:715). `configure_client_id` enforces the same rule as a second
   line ("Client ID is immutable once configured"). Neither separates a configured clientId
   from one learned from a token. ably-python ported the same rule from this code.
 - **Tests (`deviation:`):** `RSA7/clientid-updated-after-authorize-0`
@@ -519,6 +694,8 @@ unless noted.
   `deviation:` (the test allows construction or first use).
   `TO/conflicting-options-validation-1` case 3 (`unit/types/options_types_spec.rb`) is
   adapted to `raise_error(ArgumentError)` instead, so its other two cases keep running.
+  The realtime client shares the check: `realtime/unit/RTC12/invalid-arguments-error-1`
+  (`spec/uts/realtime/unit/client/realtime_client_spec.rb`) is gated `deviation:` too.
 - **Status:** open bug.
 
 #### `create_token_request` ignores defaultTokenParams
@@ -594,14 +771,6 @@ unless noted.
 - **Tests:** gated `deviation:` alongside its `spec_error:` (UTS Spec Errors).
   **Status:** open bug.
 
-#### No error code when update, delete or append is given no serial
-
-- **Spec point:** RSL15a. Test: `RSL15a/serial-required-throws-error-0` (`unit/channel/update_delete_message_spec.rb`).
-- **Spec says:** error code 40003.
-- **SDK:** `Channel#send_message_action` raises `Ably::Exceptions::InvalidRequest.new('Message serial is required…')`
-  with no code. The request is correctly not sent.
-- **Tests:** gated `deviation:`. **Status:** open bug.
-
 #### ChannelMetrics lacks objectPublishers and objectSubscribers
 
 - **Spec points:** CHM2g, CHM2h. Tests: `CHM2/parses-all-metrics-fields-0`,
@@ -616,7 +785,9 @@ unless noted.
 
 #### A CloudFront 4xx is not retried against a fallback host
 
-- **Spec point:** RSC15l4. Test: `RSC15l4/cloudfront-error-triggers-fallback-0` (`unit/fallback_spec.rb`).
+- **Spec point:** RSC15l4. Tests: `RSC15l4/cloudfront-error-triggers-fallback-0` (`unit/fallback_spec.rb`)
+  and `rest/proxy/RSC15l4/cloudfront-header-fallback-0` (`integration/proxy/rest_fallback_spec.rb`),
+  where the proxy answers with a real 403 and `Server: CloudFront`.
 - **Spec says:** a response with `Server: CloudFront` and status >= 400 qualifies for a
   fallback retry.
 - **SDK:** ignores the `Server` header. `Middleware::Exceptions#on_complete` raises
@@ -744,15 +915,6 @@ unless noted.
   absent-attribute failure.
 - **Status:** open bug.
 
-#### `ErrorInfo#cause` isn't an ErrorInfo
-
-- **Spec point:** TI1. Test: `TI/errorinfo-nested-cause-1` (`unit/types/error_types_spec.rb`).
-- **SDK:** `ErrorInfo.new(hash)` with a nested `cause` Hash returns it from `#cause` as an
-  `IdiomaticRubyWrapper`, neither an ErrorInfo nor an exception. `ErrorInfo#cause`
-  (`core/lib/ably/models/error_info.rb`) returns `attributes[:cause]` unconverted, though
-  its doc says `@return [Ably::Models::ErrorInfo]`.
-- **Tests:** gated `deviation:`. **Status:** open bug.
-
 ### Push
 
 #### Push admin `save` returns the HTTP response, not the saved object
@@ -791,8 +953,9 @@ unless noted.
 ## Adapted Tests
 
 Not recorded as deviations: ably-ruby returns `TokenDetails#expires`/`#issued`,
-`TokenRequest#timestamp`, `Message#timestamp` and `PresenceMessage#timestamp` as a Ruby
-`Time` (TD3/TD4 allow this; the tests compare in milliseconds), and renders TokenParams as a
+`TokenRequest#timestamp`, `Message#timestamp`, `PresenceMessage#timestamp` and `time()` as a
+Ruby `Time` (TD3/TD4 allow this; the tests compare in milliseconds, and the proxy tests
+assert `time()` returns a `Time`), and renders TokenParams as a
 Hash in the TK2 test, its documented form. Presence `get`/`history` send `limit=100` /
 `direction=backwards`, which their specs allow.
 
@@ -880,6 +1043,33 @@ Hash in the TK2 test, its documented form. Presence `get`/`history` send `limit=
   a device. This is the skip the spec asks for, not a harness gap; the unit tier gates the
   same missing support as a `deviation:`.
 
+### Realtime harness gaps
+
+- `unit/RTN20*` (4 tests, `unit/connection/network_change_spec.rb`): no mock network
+  listener, and the client has no network-listener seam. Also `not_applicable:` (below).
+- `unit/RTC12/constructor-string-detection-0` (`unit/client/realtime_client_spec.rb`):
+  `realtime_client` can't build a client from a bare String credential while also passing
+  the test seams.
+- `unit/RTL6c2/queued-when-disconnected-1` (`unit/channels/channel_publish_spec.rb`): the
+  mock accepts the immediate reconnect (RTN15a), so the client can't be held DISCONNECTED.
+- All three have `skip 'harness: ...'`.
+
+### The sandbox delivers a realtime patch as an update
+
+- **Spec points:** RTL32, TM2v, MPD4, TM9.
+- **UTS says:** a subscriber receives the `MESSAGE_PATCH` another client sends, with its
+  `patches`, and applying it with `Message.applyPatch` to its copy of the message gives the
+  message `getMessage()` returns.
+- **Sandbox:** the client sends `action: 6` with `patches` (checked on the wire), and the
+  stored message is patched, but subscribers receive a `MESSAGE_UPDATE` (action 1) carrying
+  the already-patched data and no `patches`. With no `MESSAGE_PATCH` there is nothing for
+  `applyPatch` to apply (TM9a refuses an update).
+- **Tests:** `integration/RTL32/patch-message-observed-4` and
+  `integration/RTL32/patch-json-text-apply-5` (`integration/mutable_messages_spec.rb`),
+  both protocols. Each skips once the event arrives, if it isn't a `MESSAGE_PATCH`, so they
+  run in full when the sandbox delivers patches. The patch itself and the stored result are
+  still exercised by the REST `RSL15` tests.
+
 ## Not applicable
 
 Tests for spec points ably-ruby deliberately doesn't implement, where features.md allows
@@ -913,6 +1103,18 @@ aren't deviations and aren't counted as gaps.
   (`unit/types/paginated_result_spec.rb`, gated by the PaginatedResult entry) uses
   `endpoint: 'rest.ably.io'` for the spec's `restHost`.
 
+### Realtime: browser-only and OS-event points
+
+- `unit/RTN23c/heartbeats-bounce-query-param-0` (`unit/connection/heartbeat_spec.rb`):
+  `heartbeats=bounce` is for browser builds. The PING/PONG tests (RTN23c1) still run.
+- `unit/RTN20a/network-loss-connected-disconnects-0`, `-connecting-disconnects-1`,
+  `unit/RTN20b/network-available-disconnected-connects-0`,
+  `unit/RTN20c/network-available-connecting-restarts-0` (`unit/connection/network_change_spec.rb`):
+  RTN20 applies "when the client library can subscribe to the Operating System events";
+  a server library doesn't.
+- The RTN23a tests run: ably-ruby, like 2.x, takes the RTN23a branch (`heartbeats=true`)
+  under `websocket_heartbeats_disabled: true` and RTN23b otherwise.
+
 ## Candidate issues
 
 Distinct SDK root causes, most impactful first. Run from the repository root; integration
@@ -929,30 +1131,26 @@ commands need the sandbox.
 9. Push admin `save` returns a `Faraday::Response`, not the saved object (RSH1b3, RSH1c3): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/push/push_device_registrations_spec.rb -e 'save issues PUT'`
 10. Batch publish and batch presence are not implemented (RSC22, RSC24): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/batch_publish_spec.rb -e 'Single BatchPublishSpec sends POST'`
 11. Token revocation is not implemented (RSA17): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/revoke_tokens_spec.rb -e 'revokeTokens sends POST request'`
-12. `getMessage`, `getMessageVersions`, `patchMessage` (with `MESSAGE_PATCH`, `MessagePatches`, `Message.apply_patch`) and annotations are not implemented (RSL11, RSL14, RSL15, TM9, RSAN1–3, TAN2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/get_message_spec.rb -e 'getMessage sends GET'`
-13. `create_token_request` ignores `default_token_params` (RSA9h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL from defaultTokenParams'`
-14. TokenParams go to the authUrl as `client_id` and TTL in seconds (RSA8c1a, RSA8c1b, RSA12b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId sent to authUrl'`
-15. A token error with no means of renewal re-raises 40142 instead of 40171 (RSA4a2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_renewal_spec.rb -e 'no renewal without authCallback'`
-16. `current_token_details` keeps a rejected token after a failed renewal (RSA16d): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_details_spec.rb -e 'null after token invalidation'`
-17. A failed decryption discards the decoding steps that succeeded (RSL6b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'still encrypted without a cipher'`
-18. An error response from `request()` loses its headers, so `errorMessage` isn't `X-Ably-Errormessage` (HP6, HP7, HP8): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'error message from header'`
-19. A CloudFront 4xx isn't retried against a fallback host (RSC15l4): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/fallback_spec.rb -e 'CloudFront errors trigger fallback'`
-20. Publish uses the legacy `/channels/<name>/publish` endpoint (RSL1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'publish with name and data'`
-21. `PaginatedResult#pagination_url` typo `pagination_header[id]` breaks `next`/`first` on absolute Link URLs (TG4, TG5, HP1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/paginated_result_spec.rb -e 'next() method'`
-22. An unsupported Content-Type on a 2xx raises with no 400/40013 (RSC8e2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/rest_client_spec.rb -e 'unsupported Content-Type handling'`
-23. TokenRequest `ttl` and `capability` raise when absent instead of returning nil (TE3, TE4, RSA5, RSA6): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL is null when not specified'`
-24. `Message#id` and `#timestamp` raise with no ProtocolMessage instead of returning nil (TM2a, TM2f): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/message_types_spec.rb -e 'Null/missing attributes'`
-25. No credentials raises a plain ArgumentError without 40106 (RSC1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_scheme_spec.rb -e 'Error when no auth method available'`
-26. An oversized publish raises with no 40009 code (RSL1i): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'message size limit'`
-27. Update, delete or append with no serial raises with no 40003 code (RSL15a): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/update_delete_message_spec.rb -e 'serial required'`
-28. `ErrorInfo#cause` returns the raw Hash, not an ErrorInfo (TI1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/error_types_spec.rb -e 'ErrorInfo with nested error'`
-29. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
-30. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
-31. `Message#version` is a raw Hash with no `MessageVersion` type, nil when absent (TM2s, TM2s1, TM2s2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/mutable_message_types_spec.rb -e 'Message.version populated from wire'`
-32. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
-33. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
-34. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
-35. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
+12. `create_token_request` ignores `default_token_params` (RSA9h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL from defaultTokenParams'`
+13. TokenParams go to the authUrl as `client_id` and TTL in seconds (RSA8c1a, RSA8c1b, RSA12b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/client_id_spec.rb -e 'clientId sent to authUrl'`
+14. A token error with no means of renewal re-raises 40142 instead of 40171 (RSA4a2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_renewal_spec.rb -e 'no renewal without authCallback'`
+15. `current_token_details` keeps a rejected token after a failed renewal (RSA16d): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_details_spec.rb -e 'null after token invalidation'`
+16. A failed decryption discards the decoding steps that succeeded (RSL6b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'still encrypted without a cipher'`
+17. An error response from `request()` loses its headers, so `errorMessage` isn't `X-Ably-Errormessage` (HP6, HP7, HP8): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'error message from header'`
+18. A CloudFront 4xx isn't retried against a fallback host (RSC15l4): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/fallback_spec.rb -e 'CloudFront errors trigger fallback'`
+19. Publish uses the legacy `/channels/<name>/publish` endpoint (RSL1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'publish with name and data'`
+20. `PaginatedResult#pagination_url` typo `pagination_header[id]` breaks `next`/`first` on absolute Link URLs (TG4, TG5, HP1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/paginated_result_spec.rb -e 'next() method'`
+21. An unsupported Content-Type on a 2xx raises with no 400/40013 (RSC8e2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/rest_client_spec.rb -e 'unsupported Content-Type handling'`
+22. TokenRequest `ttl` and `capability` raise when absent instead of returning nil (TE3, TE4, RSA5, RSA6): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/token_request_params_spec.rb -e 'TTL is null when not specified'`
+23. `Message#id` and `#timestamp` raise with no ProtocolMessage instead of returning nil (TM2a, TM2f): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/message_types_spec.rb -e 'Null/missing attributes'`
+24. No credentials raises a plain ArgumentError without 40106 (RSC1b): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/auth/auth_scheme_spec.rb -e 'Error when no auth method available'`
+25. An oversized publish raises with no 40009 code (RSL1i): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/publish_spec.rb -e 'message size limit'`
+26. PresenceMessage has no `extras` reader, and `#size` omits it (TP3i, TP5): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/presence_message_types_spec.rb -e 'PresenceMessage attributes'`
+27. ChannelMetrics lacks `object_publishers` and `object_subscribers` (CHM2g, CHM2h): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/channel/rest_channel_attributes_spec.rb -e 'parses all ChannelMetrics fields'`
+28. `request()` has no version parameter (RSC19f, RSC19f1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/request_spec.rb -e 'explicit version parameter'`
+29. Binary data is Base64-encoded with MIME line breaks (RSL4c, RSL4d1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/encoding/message_encoding_spec.rb -e 'Encoding fixtures from ably-common'`
+30. No structured log events; the UTS may be over-specifying (TO3b, TO3c, TO3c2): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/logging_spec.rb -e 'structured events'`
+31. No TokenParams type with `to_query_params`; the UTS may be over-specifying (TK1): `RUN_DEVIATIONS=1 bundle exec rspec spec/uts/rest/unit/types/token_types_spec.rb -e 'TokenParams to query string'`
 
 Not listed, as deliberate: `authorize()` keeping the constructor key (RSA8e, RSA10j), and the
 missing `PushChannel`/`LocalDevice` (RSH7, RSH8).

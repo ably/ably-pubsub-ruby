@@ -40,13 +40,6 @@ RSpec.configure do |config|
     WebMock.enable!
   end
 
-  if defined?(EventMachine)
-    config.before(:example, :event_machine) do
-      # Ensure EventMachine shutdown hooks are deregistered for every test
-      EventMachine.instance_variable_set '@tails', []
-    end
-  end
-
   config.add_formatter Ably::RSpec::PrivateApiFormatter
 
   if ENV['RSPEC_RETRY']

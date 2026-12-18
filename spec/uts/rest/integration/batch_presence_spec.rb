@@ -9,77 +9,21 @@ require 'uts/uts_helper'
 RSpec.describe 'UTS rest/integration/batch_presence' do
   batch_presence_unimplemented = 'RSC24: Rest#batch_presence is not implemented'
 
-  # The specifications' Realtime client, used here to enter presence members. The
-  # library's realtime client runs on EventMachine, so the reactor runs on a background
-  # thread for the test and each AWAIT waits for an operation's deferrable.
-  def realtime_client(**options)
-    require 'eventmachine'
-    unless EM.reactor_running?
-      @reactor_thread = Thread.new { EM.run }
-      Thread.pass until EM.reactor_running?
-    end
-    on_reactor do
-      Ably::PubSub::Server.create_realtime_client({ endpoint: UTS::Sandbox.endpoint, log_level: :none }.merge(options))
-    end
-  end
-
-  # Runs the block on the reactor and returns its value.
-  def on_reactor(timeout: 15, &block)
-    await_realtime('reactor', timeout: timeout) do
-      EM::DefaultDeferrable.new.tap { |deferrable| deferrable.succeed(block.call) }
-    end
-  end
-
-  # AWAIT for a realtime operation: runs the block on the reactor and waits, on the wall
-  # clock, for the deferrable it returns.
-  def await_realtime(description, timeout: 15)
-    queue = Queue.new
-    EM.schedule do
-      deferrable = yield
-      deferrable.callback { |*args| queue << [:ok, args.first] }
-      deferrable.errback { |error| queue << [:error, error] }
-    rescue StandardError => e
-      queue << [:error, e]
-    end
-    result = queue.pop(timeout: timeout)
-    raise "Timed out after #{timeout}s waiting for #{description}" unless result
-
-    status, value = result
-    if status == :error
-      raise value if value.is_a?(Exception)
-
-      detail = value.respond_to?(:reason) && value.reason ? value.reason : value
-      raise "#{description} failed: #{detail.respond_to?(:message) ? detail.message : detail.inspect}"
-    end
-
-    value
-  end
-
-  after do
-    if @reactor_thread
-      EM.stop if EM.reactor_running?
-      @reactor_thread.join(5)
-    end
-  end
-
   # A connected realtime client on the full-access key: the specifications'
-  # +realtime.connect()+ then +AWAIT_STATE connected+.
+  # +realtime.connect()+ then +AWAIT_STATE connected+. +connect+ blocks until the
+  # connection is CONNECTED, and raises the connection's error if it isn't.
   def connected_realtime
-    realtime = realtime_client(key: sandbox.key_str, use_binary_protocol: use_binary_protocol)
-    begin
-      await_realtime('connected') { realtime.connect }
-    rescue RuntimeError
-      raise "Realtime connection failed: #{on_reactor { realtime.connection.error_reason }&.message}"
-    end
+    realtime = sandbox_realtime_client(sandbox.key_str, use_binary_protocol: use_binary_protocol)
+    realtime.connect(timeout: 15)
     realtime
   end
 
   # AWAIT channel.attach() then AWAIT channel.presence.enterClient(client_id, data) for each member.
   def enter_members(realtime, channel_name, members)
-    channel = on_reactor { realtime.channels.get(channel_name) }
-    await_realtime("attach #{channel_name}") { channel.attach }
+    channel = realtime.channels.get(channel_name)
+    channel.attach
     members.each do |client_id, data|
-      await_realtime("enterClient #{client_id}") { channel.presence.enter_client(client_id, data) }
+      channel.presence.enter_client(client_id, data)
     end
   end
 
@@ -119,7 +63,7 @@ RSpec.describe 'UTS rest/integration/batch_presence' do
         expect(result_b.presence[0].client_id).to eq('user-3')
         expect(result_b.presence[0].data).to eq('data-b1')
       ensure
-        await_realtime('close') { realtime.close }
+        realtime.close
       end
     end
 
@@ -153,7 +97,7 @@ RSpec.describe 'UTS rest/integration/batch_presence' do
         expect(failure.error.code).to eq(40160)
         expect(failure.error.status_code).to eq(401)
       ensure
-        await_realtime('close') { realtime.close }
+        realtime.close
       end
     end
 
@@ -186,7 +130,7 @@ RSpec.describe 'UTS rest/integration/batch_presence' do
         expect(populated_result.presence.length).to eq(1)
         expect(populated_result.presence[0].client_id).to eq('someone')
       ensure
-        await_realtime('close') { realtime.close }
+        realtime.close
       end
     end
   end

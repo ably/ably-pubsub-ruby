@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Derived from uts/rest/unit/rest_client.md in ably/specification.
+# Derived from uts/rest/unit/rest_client.md in ably/specification. The three RSC18 tests are
+# derived at 7e368041 (ably/specification#619); the rest at 33505500, as the README says.
 #
 # Spec points: RSC5, RSC7, RSC7c, RSC7d, RSC7e, RSC8, RSC8a, RSC8b, RSC8c, RSC8d, RSC8e,
 # RSC13, RSC17, RSC18
@@ -289,7 +290,7 @@ RSpec.describe 'UTS rest/unit/rest_client' do
     test_cases.each do |test_case|
       captured_requests.clear
 
-      client = rest_client(mock_http, key: 'appId.keyId:keySecret', tls: test_case[:tls])
+      client = rest_client(mock_http, token: 'some-token-string', tls: test_case[:tls])
 
       client.time
 
@@ -299,8 +300,7 @@ RSpec.describe 'UTS rest/unit/rest_client' do
   end
 
   # UTS: rest/unit/RSC18/basic-auth-over-http-rejected-1
-  it 'RSC18 - basic auth over HTTP rejected',
-     spec_error: 'time() never uses Basic Auth (RSC16), so RSA1/RSC18 require no error for it' do
+  it 'RSC18 - Basic auth over HTTP rejected' do
     captured_requests = []
 
     mock_http = UTS::MockHttpClient.new(
@@ -314,25 +314,41 @@ RSpec.describe 'UTS rest/unit/rest_client' do
     error = nil
     begin
       client = rest_client(mock_http, key: 'appId.keyId:keySecret', tls: false)
-      # Attempt a request; the client may instead have failed at construction above.
-      client.time
+      # Attempt an authenticated request; the client may instead have failed at construction above.
+      # NOTE: request() has no version parameter (see the header of request_spec.rb).
+      client.request(:get, '/channels/test')
     rescue StandardError => e
       error = e
     end
 
+    # An error must have surfaced by the time the request would have been sent.
     expect(error).not_to be_nil
     expect(error.message.include?('insecure') || error.message.include?('TLS')).to be(true)
 
+    # No request carrying the key must have reached the transport over plaintext.
     expect(captured_requests.length).to eq(0)
+  end
 
-    # Additional test: token auth over HTTP allowed
+  # UTS: rest/unit/RSC18/token-auth-over-http-allowed-2
+  it 'RSC18 - Token auth over HTTP allowed' do
+    captured_requests = []
+
     mock_http = UTS::MockHttpClient.new(
       on_connection_attempt: ->(conn) { conn.respond_with_success },
-      on_request: ->(req) { req.respond_with(200, [1234567890000]) }
+      on_request: lambda do |req|
+        captured_requests << req
+        req.respond_with(200, { 'channelId' => 'test' })
+      end
     )
+
     client = rest_client(mock_http, token: 'some-token-string', tls: false)
 
-    result = client.time
-    expect(result).to be_a(Time)
+    # NOTE: request() has no version parameter (see the header of request_spec.rb).
+    response = client.request(:get, '/channels/test')
+
+    expect(response.status_code).to eq(200)
+    expect(captured_requests.length).to eq(1)
+    expect(captured_requests[0].url.scheme).to eq('http')
+    expect(captured_requests[0].headers['Authorization']).to start_with('Bearer ')
   end
 end

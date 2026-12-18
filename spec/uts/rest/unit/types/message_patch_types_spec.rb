@@ -5,12 +5,10 @@
 # Spec points: TM5, TM2v, MPA1, MPA2, MPA2a, MPA2b, MPA2b1, MPA2b2, MPA2b3, MPD2,
 # MPD2a-MPD2d, MPD4, MPD4a, MPD4c, MPD4d, MPH2, MPH2a-MPH2c, MPU2, MPU2a, MPU2b, MPP2, MPP2a
 #
-# ably-ruby implements neither MESSAGE_PATCH nor message patches. The tests are written
-# against the API the specification describes, under the names ably-ruby would give it:
-# Message::ACTION.MessagePatch, Message#patches, and the types Ably::Models::MessagePatches,
-# MessagePatchDataOperation, MessagePatchHeaderOperation, MessagePatchUserClaimOperation
-# and MessagePatchPrivilegedOperation. fromEncoded is Message.from_encoded and toJson is
-# #as_json.
+# MESSAGE_PATCH is Message::ACTION.MessagePatch, and the types are Message#patches,
+# Ably::Models::MessagePatches, MessagePatchDataOperation, MessagePatchHeaderOperation,
+# MessagePatchUserClaimOperation and MessagePatchPrivilegedOperation. fromEncoded is
+# Message.from_encoded and toJson is #as_json.
 
 require 'uts/uts_helper'
 
@@ -18,8 +16,7 @@ RSpec.describe 'UTS rest/unit/types/message_patch_types' do
   let(:message_action) { Ably::Models::Message::ACTION }
 
   # UTS: rest/unit/TM5/message-patch-action-value-0
-  it 'TM5 - MessageAction includes MESSAGE_PATCH',
-     deviation: 'MESSAGE_PATCH and message patches are not implemented' do
+  it 'TM5 - MessageAction includes MESSAGE_PATCH' do
     expect(message_action.MessagePatch.to_i).to eq(6)
     expect(message_action[6]).to eq(message_action.MessagePatch)
 
@@ -28,8 +25,7 @@ RSpec.describe 'UTS rest/unit/types/message_patch_types' do
   end
 
   # UTS: rest/unit/TM2v/patches-parsed-from-wire-0
-  it 'TM2v, MPA2, MPD2, MPH2, MPU2, MPP2 - received patches are parsed into typed operations',
-     deviation: 'MESSAGE_PATCH and message patches are not implemented' do
+  it 'TM2v, MPA2, MPD2, MPH2, MPU2, MPP2 - received patches are parsed into typed operations' do
     msg = Ably::Models::Message.from_encoded(
       'action' => 6,
       'serial' => 'msg-serial-1',
@@ -89,8 +85,7 @@ RSpec.describe 'UTS rest/unit/types/message_patch_types' do
   end
 
   # UTS: rest/unit/MPD4/patch-values-decoded-0
-  it 'MPD4, MPD4a, MPD4c, MPD4d - operation values are left as received, keeping JSON values as text',
-     deviation: 'MESSAGE_PATCH and message patches are not implemented' do
+  it 'MPD4, MPD4a, MPD4c, MPD4d - operation values are left as received, keeping JSON values as text' do
     msg = Ably::Models::Message.from_encoded(
       'action' => 6,
       'serial' => 's1',
@@ -133,8 +128,7 @@ RSpec.describe 'UTS rest/unit/types/message_patch_types' do
   end
 
   # UTS: rest/unit/MPA2/patches-serialized-to-wire-0
-  it 'MPA2, MPD2, MPH2 - patches round-trip through toJson',
-     deviation: 'MESSAGE_PATCH and message patches are not implemented' do
+  it 'MPA2, MPD2, MPH2 - patches round-trip through toJson' do
     msg = Ably::Models::Message.new(
       serial: 's1',
       action: message_action.MessagePatch,

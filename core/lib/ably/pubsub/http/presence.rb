@@ -48,8 +48,7 @@ module Ably
           }.merge(options)
 
           paginated_options = {
-            coerce_into: 'Ably::Models::PresenceMessage',
-            async_blocking_operations: options.delete(:async_blocking_operations),
+            coerce_into: 'Ably::Models::PresenceMessage'
           }
 
           # The REST API names these query params clientId and connectionId (RSP3a2, RSP3a3),
@@ -88,8 +87,7 @@ module Ably
           raise ArgumentError, ":end must be equal to or after :start" if options[:start] && options[:end] && (options[:start] > options[:end])
 
           paginated_options = {
-            coerce_into: 'Ably::Models::PresenceMessage',
-            async_blocking_operations: options.delete(:async_blocking_operations),
+            coerce_into: 'Ably::Models::PresenceMessage'
           }
 
           response = client.get(url, options)

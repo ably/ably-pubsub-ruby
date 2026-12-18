@@ -9,11 +9,6 @@ require 'base64'
 require 'json'
 
 RSpec.describe 'UTS rest/integration/mutable_messages' do
-  get_message_unimplemented = 'RSL11: RestChannel#get_message is not implemented'
-  get_message_versions_unimplemented = 'RSL14: RestChannel#get_message_versions is not implemented'
-  patch_message_unimplemented = 'RSL15: RestChannel#patch_message and the MessagePatches types are not implemented'
-  annotations_unimplemented = 'RSAN1-3: RestChannel#annotations is not implemented'
-
   let(:action) { Ably::Models::Message::ACTION }
 
   def mutable_channel(prefix, **channel_options)
@@ -58,7 +53,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL11/get-message-by-serial-0
-    it 'RSL11 - getMessage retrieves published message', deviation: get_message_unimplemented do
+    it 'RSL11 - getMessage retrieves published message' do
       channel = mutable_channel('test-RSL11-getMessage')
 
       publish_result = channel.publish('test-event', 'hello world')
@@ -75,7 +70,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15/update-message-0
-    it 'RSL15 - updateMessage updates a published message', deviation: get_message_unimplemented do
+    it 'RSL15 - updateMessage updates a published message' do
       channel = mutable_channel('test-RSL15-update')
 
       publish_result = channel.publish('original', 'original-data')
@@ -101,7 +96,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15/delete-message-1
-    it 'RSL15 - deleteMessage deletes a published message', deviation: get_message_unimplemented do
+    it 'RSL15 - deleteMessage deletes a published message' do
       channel = mutable_channel('test-RSL15-delete')
 
       publish_result = channel.publish('to-delete', 'delete-me')
@@ -121,7 +116,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL14/get-message-versions-0
-    it 'RSL14 - getMessageVersions returns version history', deviation: get_message_versions_unimplemented do
+    it 'RSL14 - getMessageVersions returns version history' do
       channel = mutable_channel('test-RSL14-versions')
 
       publish_result = channel.publish('versioned', 'v1')
@@ -163,7 +158,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15/patch-message-3
-    it 'RSL15 - patchMessage patches values inside JSON data and headers', deviation: patch_message_unimplemented do
+    it 'RSL15 - patchMessage patches values inside JSON data and headers' do
       channel = mutable_channel('test-RSL15-patch')
 
       publish_result = channel.publish(Ably::Models::Message(
@@ -213,7 +208,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15g/patch-values-round-trip-0
-    it 'RSL15g, MPD3 - patch values of every type are applied as sent', deviation: patch_message_unimplemented do
+    it 'RSL15g, MPD3 - patch values of every type are applied as sent' do
       channel = mutable_channel('test-RSL15g-values')
 
       publish_result = channel.publish('values', { 'initial' => true })
@@ -247,7 +242,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15/patch-json-text-4
-    it 'RSL15 - patchMessage patches JSON text held in string data', deviation: patch_message_unimplemented do
+    it 'RSL15 - patchMessage patches JSON text held in string data' do
       channel = mutable_channel('test-RSL15-patch-text')
 
       text = '{ "content" : [ {"text":"Hel"} ], "tmp": 1, "n": 1.0 }'
@@ -278,7 +273,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSL15h/patch-encrypted-channel-rejected-0
-    it 'RSL15h - patchMessage fails on an encrypted channel, while updateMessage works', deviation: patch_message_unimplemented do
+    it 'RSL15h - patchMessage fails on an encrypted channel, while updateMessage works' do
       channel = mutable_channel('test-RSL15h-encrypted',
                                 cipher: { key: Base64.decode64('WUP6u0K7MXI5Zeo0VppPwg=='), algorithm: 'aes', mode: 'cbc' })
 
@@ -320,7 +315,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSAN1/annotation-lifecycle-0
-    it 'RSAN1, RSAN2 - publish and delete annotations on a message', deviation: annotations_unimplemented do
+    it 'RSAN1, RSAN2 - publish and delete annotations on a message' do
       channel = mutable_channel('test-RSAN-lifecycle')
 
       publish_result = channel.publish('annotatable', 'content')
@@ -348,7 +343,7 @@ RSpec.describe 'UTS rest/integration/mutable_messages' do
     end
 
     # UTS: rest/integration/RSAN3/get-annotations-paginated-0
-    it 'RSAN3 - get annotations returns PaginatedResult', deviation: annotations_unimplemented do
+    it 'RSAN3 - get annotations returns PaginatedResult' do
       channel = mutable_channel('test-RSAN3-paginated')
 
       publish_result = channel.publish('multi-annotated', 'content')

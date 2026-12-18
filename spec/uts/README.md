@@ -9,13 +9,14 @@ Read `uts/docs/writing-derived-tests.md` in the specification repository before 
 or changing tests here, and `uts/docs/integration-testing.md` for the integration tier.
 Record anything that departs from a specification in [deviations.md](deviations.md).
 
-The tests are derived from ably/specification at `33505500`. To re-derive, diff
-`uts/rest` from that commit to the new one, update the affected tests, and record the
-new commit here and at the top of [deviations.md](deviations.md).
+The REST tests are derived from ably/specification at `33505500`, except the proxy tests
+(`96c5bbfe`) and the three RSC18 tests in `rest_client_spec.rb` (`7e368041`). To
+re-derive, diff `uts/rest` from that commit to the new one, update the affected tests, and
+record the new commit here and at the top of [deviations.md](deviations.md).
 
 The derived tests don't depend on `spec/spec_helper.rb`. They load
-[uts_helper.rb](uts_helper.rb) instead, which brings in none of EventMachine, WebMock
-or the legacy support files.
+[uts_helper.rb](uts_helper.rb) instead, which brings in neither WebMock nor the legacy
+support files.
 
 ## Layout
 
@@ -25,18 +26,33 @@ A specification at `uts/<tier>/<path>/<name>.md` becomes
 `spec/uts/rest/unit/auth/token_renewal_spec.rb`.
 
 ```
-helpers/            the infrastructure the specifications assume, and tests of it
-rest/unit/          uts/rest/unit: every request is served by a mock, no network
-rest/integration/   uts/rest/integration: runs against the Ably sandbox
+helpers/                uts/*/helpers: the infrastructure the specifications assume, and tests of it
+rest/unit/              uts/rest/unit: every request is served by a mock, no network
+rest/integration/       uts/rest/integration: runs against the Ably sandbox
+realtime/unit/          uts/realtime/unit: a mock WebSocket and a fake clock, no network
+realtime/integration/   uts/realtime/integration: runs against the Ably sandbox
+*/integration/proxy/    uts/*/integration/proxy: the sandbox, through ably/uts-proxy
 ```
+
+A realtime specification named `*_test.md` drops the `_test`:
+`uts/realtime/unit/connection/auto_connect_test.md` becomes
+`spec/uts/realtime/unit/connection/auto_connect_spec.rb`.
 
 ## Running
 
 ```
 bundle exec rspec spec/uts/rest/unit spec/uts/helpers   # offline
+bundle exec rspec spec/uts/realtime/unit                # offline
 bundle exec rspec spec/uts/rest/integration             # needs network access
+bundle exec rspec spec/uts/realtime/integration         # needs network access
 bundle exec rspec spec/uts                              # everything
 ```
+
+The integration directories include their `proxy/` tests. To leave those out, add
+`--exclude-pattern '**/proxy/**'`.
+
+To see a client's log while debugging a test, set `UTS_LOG_LEVEL` (`debug`, `info`,
+...). It is off by default.
 
 Tests that record a deviation or a fault in a specification are skipped by default.
 To run them, set `RUN_DEVIATIONS`:
@@ -181,12 +197,160 @@ Integration tests run against the sandbox. Nothing there is served from a mock.
   client it builds.
 
 Three specifications, `presence`, `batch_presence` and `revoke_tokens`, need a realtime
-client. Their spec files drive the current EventMachine client on a background thread,
-using helpers private to each file. Those helpers go when the realtime client is
-replaced.
+client. They use `sandbox_realtime_client` (see [Helpers](#helpers)), whose calls block
+until they finish, so an `AWAIT` is a plain call.
 
-`uts/rest/integration/proxy` needs [ably/uts-proxy](https://github.com/ably/uts-proxy).
-It isn't derived yet.
+### Proxy tests
+
+The tests under `proxy/` reach the sandbox through
+[ably/uts-proxy](https://github.com/ably/uts-proxy), which injects faults: it refuses
+connections, replaces or suppresses frames, and answers HTTP requests itself
+(`uts/docs/proxy.md`). `helpers/proxy.rb` downloads the pinned release (v0.3.0) into
+`~/.cache/uts-proxy/` the first time, checks it against the release's checksums, and
+starts it on a free port. It stops the proxy when the run ends.
+
+- `create_proxy_session(rules: [...])` is the specifications' `create_proxy_session`. Its
+  rules are the specifications' JSON, as Hashes with string keys. The session has
+  `add_rules`, `trigger_action`, `get_log` and `proxy_port`, and is closed after the test.
+- `proxy_realtime_client(session, **options)` and `proxy_rest_client(session, **options)`
+  build a client through the session, with the options every proxy specification gives:
+  `endpoint: 'localhost'`, the session's port, `tls: false`, JSON and no auto-connect.
+- `jwt_auth_callback(key = sandbox.key(0), client_id: nil, calls: nil)` is the
+  specifications' JWT `authCallback`. A client on the proxy can't use the key: the proxy
+  speaks plain HTTP, and RSA1 and RSC18 refuse Basic Auth without TLS (40103). Where a
+  specification gives `key:`, the test uses this callback instead, with a `# NOTE:`.
+- Each proxy example may run for 120 seconds (`UTS::Proxy::EXAMPLE_TIMEOUT`), since the
+  specifications allow up to 30 seconds for a single reconnection.
+
+Two environment variables change where the proxy comes from: `UTS_PROXY_LOCAL_PATH` runs
+a locally built binary instead of the release, and `UTS_PROXY_CONTROL_URL` uses a proxy
+that's already running, such as `http://localhost:9100`.
 
 Don't define constants inside an `RSpec.describe` block: they become top-level
 constants and leak between files. Use methods or locals instead.
+
+## The realtime tier
+
+The realtime tests run against the threaded 3.0 client set out in the
+[public API proposal](https://claude.ai/artifact/6G6p4sAxdqPW14h5z2mey6). Every call
+that waits on the network blocks and returns its result or raises; listeners run on the
+client's dispatch thread. `realtime/unit/connection/auto_connect_spec.rb` is the
+reference translation.
+
+Each realtime example fails if it runs for more than 20 seconds
+(`UTS::Realtime::EXAMPLE_TIMEOUT`), so a blocking call the client never completes fails
+its test rather than hanging the suite.
+
+The realtime tests are derived from ably/specification at `96c5bbfe`. To re-derive, diff
+`uts/realtime` from that commit, as for the REST tests. `deviations.md` records the
+specification errors found while translating.
+
+### Seams the client provides
+
+The tests reach the client through three private seams. None is public API.
+
+**The transport seam.** The `:transport_factory` client option replaces the WebSocket
+layer. For each connection attempt the client's IO thread calls
+`transport_factory.connect(url, listener)`, which returns at once. The URL is the full
+`wss://` URL with its query string; its `format` parameter (`json` or `msgpack`) sets the
+encoding. The outcome reaches `listener`:
+
+| Listener method | Meaning |
+|---|---|
+| `on_open(transport)` | The connection opened. `transport.send_frame(data, binary:)` sends a frame; `transport.close(code, reason)` closes it |
+| `on_frame(data, binary)` | A data frame from the server: a JSON String, or msgpack bytes when `binary` |
+| `on_ping` | A WebSocket ping frame from the server (RTN23b) |
+| `on_close(code, reason)` | The connection closed, from either end |
+| `on_error(error)` | The attempt failed: `Errno::ECONNREFUSED`, or `SocketError` for DNS. A timed-out attempt reports nothing: the client's own timer ends it |
+
+Listener methods may be called on any thread, including the IO thread from inside
+`connect`, `send_frame` or `close`. They only hand the event to the IO thread's queue,
+and events keep the order they were reported in.
+
+**The clock seam.** The `:clock` client option supplies monotonic time and every timer:
+retries, heartbeats, connectionStateTtl, request timeouts, and the `timeout:` of a
+blocking call. `clock.monotonic_ms` is the time in milliseconds;
+`clock.schedule(delay_ms) { ... }` returns a timer with `cancel`, and its block runs on
+another thread, so it only hands work to the IO thread. Wall-clock readings (token
+expiry, timestamps) stay `Time.now`. Nothing in the client waits on wall-clock time.
+
+**Draining.** `client.wait_until_idle(timeout:)` (private) returns once the command
+queue, the IO thread and the dispatch queue are all idle. An IO thread waiting only on a
+timer or on the transport counts as idle.
+
+### Helpers
+
+[helpers/mock_websocket.rb](helpers/mock_websocket.rb) implements
+`uts/realtime/unit/helpers/mock_websocket.md` on the transport seam. Like the real
+service, and unlike the specification's mock, it answers the client's CLOSE with CLOSED
+unless the test's handler replies itself or the mock is built with `answer_close: false`:
+many specifications close the client and wait for CLOSED with a mock that never answers.
+[helpers/mock_vcdiff.rb](helpers/mock_vcdiff.rb) implements
+`uts/realtime/unit/helpers/mock_vcdiff.md`.
+[helpers/fake_clock.rb](helpers/fake_clock.rb) is the clock: real until
+`enable_fake_timers`, then still except inside `advance_time`.
+[helpers/realtime.rb](helpers/realtime.rb) builds clients and waits on them.
+
+- `realtime_client(mock_ws, mock_http: nil, **options)` builds a client on the mock
+  WebSocket, the test's clock and, if given, a `UTS::MockHttpClient` for HTTP (authUrl,
+  REST-style calls, the connectivity check). Without a credential it uses
+  `'appId.keyId:keySecret'`. `auto_connect` keeps the library default (true). A unit
+  test never reaches the network: without `mock_ws` connection attempts go unanswered,
+  and without `mock_http` the connectivity check finds the internet up and every other
+  HTTP connection is refused (`offline_mock_http`).
+- `process_pending_events` drains every client the test built.
+- `await_state(target, *states)` waits until `target.state` is one of `states`,
+  draining as it goes. `await_condition(description) { ... }` waits for any condition.
+  Both fail the test after 5 seconds.
+- `advance_time(ms)` fires each timer that falls due, in order, each at its own due
+  time, and drains every client before and after each.
+- `close_client(client)` closes and waits for CLOSED (or FAILED).
+- `await_state_change(changes, state)` waits on `record_state_changes` output, for a
+  state the client passes straight through (the DISCONNECTED before an immediate
+  reconnect), which `await_state` can miss.
+- `await_blocked(thread)` waits until an `in_background` call has blocked again.
+  `in_background` itself returns only once its thread has blocked or finished, so a
+  blocking call has always handed its command to the client before the test answers it,
+  processes events or advances time.
+- `attach_flags(*names)` builds a TR3 `flags` value: `attach_flags(:resumed, :has_presence)`.
+- `record_state_changes(emitter)` returns an Array that collects every state change.
+- `contain_in_order(*items)` matches the specifications' `CONTAINS_IN_ORDER`.
+- `connected_message(**overrides)`, `closed_message`, `disconnected_message`,
+  `error_message(code, message)`, `heartbeat_message` and `ping_message(id)` are the
+  mock's message templates. A mock connection's `respond_with_error` takes the
+  message as a Hash or as keywords.
+- `sandbox_realtime_client(key, **options)` is the integration tier's client.
+
+Each test's clients are closed and their threads stopped when it ends.
+
+### Mapping realtime pseudocode to Ruby
+
+| Pseudocode | Ruby |
+|---|---|
+| `MockWebSocket(onConnectionAttempt: ..., onMessageFromClient: ...)` | `UTS::MockWebSocket.new(on_connection_attempt: ->(conn) { ... }, on_message_from_client: ->(msg) { ... })`. A handler may refer to `mock_ws` itself |
+| `install_mock(mock_ws)` + `Realtime(options: ClientOptions(...))` | `client = realtime_client(mock_ws, ...)`. Add `mock_http:` when the test also has a `MockHttpClient` |
+| `ProtocolMessage(action: ATTACHED, channel: name, ...)` sent to the client | a Hash: `{ action: :attached, channel: name }`. Field names are snake_case (`connection_details`, `msg_serial`, `channel_serial`, `status_code`); the mock writes them as wire camelCase. `data` and `extras` go as written |
+| `CONNECTED_MESSAGE`, `CLOSED_MESSAGE`, `ERROR_MESSAGE(c, m)`... | `connected_message`, `closed_message`, `error_message(c, m)`, with overrides: `connected_message(connection_id: 'x', connection_details: { max_idle_interval: 5000 })` |
+| `msg.action == ATTACH` on a message from the client | `msg.action == :attach`. Fields read in snake_case: `msg.channel`, `msg.msg_serial`, `msg.messages[0].name`, `msg.flags`. An absent field reads nil; `msg['rawName']` and `msg.to_h` read the wire form |
+| `conn.url.query_params["key"]` | the same. `mock_ws.connection_attempts` lists every attempt |
+| `mock_ws.events.filter(e => e.type == CLIENT_CLOSE)` | `mock_ws.events.select { \|e\| e.type == :client_close }` |
+| `ConnectionState.connected`, `ChannelState.attached`, `ConnectionEvent.update` | `:connected`, `:attached`, `:update`. A state compares equal to its symbol |
+| `AWAIT_STATE x.state == S` (`OR T`) | `await_state(x, :s)` (`await_state(x, :s, :t)`) |
+| `AWAIT_STATE` on anything else, `AWAIT condition` | `await_condition('what') { condition }` |
+| `AWAIT client.op()` | `client.op`: the call blocks until it has a result |
+| `AWAIT client.op() FAILS WITH error` | `expect { client.op }.to raise_error(Ably::Exceptions::BaseAblyException) { \|error\| ... }`. Assert on `code` and `status`, not on the subclass, unless the specification names one |
+| `future = client.op()`, not awaited, completed later | `future = in_background { client.op }`; later `future.value`, or `expect { future.value }.to raise_error(...)` |
+| `client.connect()`, not awaited | `in_background { client.connect }`: `connect` blocks until CONNECTED, and raises if the connection fails |
+| `client.close()`, not awaited | `in_background { client.close }` |
+| `CLOSE_CLIENT(client)` | `close_client(client)` |
+| `process_pending_events()` | `process_pending_events` |
+| `WAIT(ms)`, a real delay | `process_pending_events`, with a `# NOTE:` saying so |
+| `enable_fake_timers()` / `ADVANCE_TIME(ms)` | `enable_fake_timers` / `advance_time(ms)`. Advancing is in milliseconds |
+| `client.connection.on((change) => ...)`, `.on(STATE, ...)`, `.once(...)` | `client.connection.on { \|change\| ... }`, `.on(:connected) { ... }`, `.once(...) { ... }`. Listeners run on the dispatch thread; read what they record after `await_state` or `process_pending_events` |
+| `change.current`, `change.previous`, `change.event`, `change.reason`, `change.retryIn`, `change.resumed` | the same names in snake_case. `retry_in` is in seconds, as Ruby durations are (see below) |
+| `ASSERT list CONTAINS_IN_ORDER [a, b]` | `expect(list).to contain_in_order(:a, :b)` |
+| `error.code`, `error.statusCode` on a raised error / on an ErrorInfo (`errorReason`, `change.reason`) | `error.code`, `error.status` / `error_info.code`, `error_info.status_code` |
+| Durations in options (`realtimeRequestTimeout: 2000`, `disconnectedRetryTimeout`, `suspendedRetryTimeout`, `channelRetryTimeout`, `httpRequestTimeout`) | seconds, as every ably-ruby duration option is: `realtime_request_timeout: 2` |
+| `channel.subscribe((msg) => ...)`, `subscribe("name", ...)` | `channel.subscribe { \|msg\| ... }`, `channel.subscribe('name') { ... }`. It returns an `Ably::Subscription` and blocks until attached unless `attach_on_subscribe: false`; when the test answers the ATTACH itself, subscribe in the background |
+| `channel.presence.enter(data)`, `enterClient(id, data)`, `get()`, `get(waitForSync: false)` | `enter(data)`, `enter_client(id, data)`, `get`, `get(wait_for_sync: false)`. All block except `get(wait_for_sync: false)` |
+| Other camelCase API names | snake_case, keeping 2.x's name where it already has one (`connection.create_recovery_key`, `channels.release`); `?` on a boolean query |

@@ -5,7 +5,7 @@ module Ably::Models
     include Ably::Modules::ModelCommon
 
     def initialize(hash_object)
-      unless (hash_object.keys - [:current, :previous, :event, :reason, :resumed, :protocol_message]).empty?
+      unless (hash_object.keys - [:current, :previous, :event, :reason, :resumed, :has_backlog, :protocol_message]).empty?
         raise ArgumentError, 'Invalid attributes, expecting :current, :previous, :event, :reason, :resumed'
       end
 
@@ -15,7 +15,8 @@ module Ably::Models
         event: hash_object[:event],
         reason: hash_object[:reason],
         protocol_message: hash_object[:protocol_message],
-        resumed: hash_object[:resumed]
+        resumed: hash_object[:resumed],
+        has_backlog: hash_object[:has_backlog]
       }
     rescue KeyError => e
       raise ArgumentError, e
@@ -71,6 +72,17 @@ module Ably::Models
       !!@hash_object[:resumed]
     end
     alias_method :resumed?, :resumed
+
+    # Indicates whether the server will send a backlog of messages after this attach (RTL2i).
+    #
+    # @spec RTL2i, TH6
+    #
+    # @return [Boolean]
+    #
+    def has_backlog
+      !!@hash_object[:has_backlog]
+    end
+    alias_method :has_backlog?, :has_backlog
 
     # @api private
     def protocol_message

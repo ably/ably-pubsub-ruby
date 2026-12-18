@@ -49,8 +49,7 @@ module Ably::PubSub::Http
         params = params.clone
 
         paginated_options = {
-          coerce_into: 'Ably::Models::DeviceDetails',
-          async_blocking_operations: params.delete(:async_blocking_operations),
+          coerce_into: 'Ably::Models::DeviceDetails'
         }
 
         response = client.get('/push/deviceRegistrations', IdiomaticRubyWrapper(params).as_json)
