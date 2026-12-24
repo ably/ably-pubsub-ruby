@@ -126,7 +126,10 @@ describe Ably::PubSub::Http::Channel, 'messages' do
       end
 
       context 'JSON Array' do
-        let(:data) { { 'push' => { 'data' => { 'key' => [ true, false, 55, nil, 'string', { 'Hash' => true }, ['array'] ] } } } }
+        # 55.1, not an integer: Ably holds extras in a protobuf Struct, whose numbers are
+        # all doubles, so over msgpack an integer can come back as a float (55 as 55.0).
+        # The realtime spec does the same.
+        let(:data) { { 'push' => { 'data' => { 'key' => [ true, false, 55.1, nil, 'string', { 'Hash' => true }, ['array'] ] } } } }
 
         it 'is encoded and decoded to the same deep multi-type object' do
           channel.publish 'event', {}, extras: data
